@@ -2,10 +2,15 @@ package cn.yantu.music;
 
 import android.app.*;
 import android.content.*;
-import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.graphics.*;
 import android.media.*;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.DocumentsContract;
@@ -29,23 +34,17 @@ public class PlayerActivity extends Activity {
     private Map<String,Uri> lyricSources = Collections.emptyMap();
     private static final int MAX_LRC_BYTES = 256 * 1024;
     private android.content.SharedPreferences prefs;
-    private AudioManager audio;
-    private MediaPlayer player;
+    private ExoPlayer player;
     private String current = "";
-    private boolean prepared, wantsPlay;
-    private int pendingPosition;
+    private boolean prepared;
     private volatile int generation;
     private static final String[] FORMATS = {"mp3","m4a","aac","flac","wav","ogg","opus","amr","mp4","wma","aiff"};
     private static final String[] TITLES = {"落日匝道","海岸慢行","晚风来信"};
-    private final AudioManager.OnAudioFocusChangeListener focus = change -> {
-        if (change < 0) pauseAudio();
-    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().getDecorView().setSystemUiVisibility(5894);
         prefs = getSharedPreferences("player", MODE_PRIVATE);
-        audio = (AudioManager)getSystemService(AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         web = new WebView(this);
         setContentView(web);
@@ -274,8 +273,8 @@ public class PlayerActivity extends Activity {
                 });
             });
         }
-        @JavascriptInterface public void toggle() {runOnUiThread(() -> {if(player==null)return; if(wantsPlay)pauseAudio();else {wantsPlay=true;if(prepared)startAudio();}});}
-        @JavascriptInterface public void seek(int ms) {runOnUiThread(() -> {pendingPosition=Math.max(0,ms);if(prepared)player.seekTo(Math.min(player.getDuration(),pendingPosition));});}
+        @JavascriptInterface public void toggle() {runOnUiThread(() -> {if(player==null)return; if(player.getPlayWhenReady()) player.pause(); else player.play();});}
+        @JavascriptInterface public void seek(int ms) {runOnUiThread(() -> {if(player!=null)player.seekTo(Math.max(0,ms));});}
     }
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
@@ -286,27 +285,51 @@ public class PlayerActivity extends Activity {
         }
     }
     private void open(String id,int position,boolean play) {
-        releasePlayer(); current=id; wantsPlay=play; pendingPosition=position;
-        MediaPlayer p=new MediaPlayer(); player=p;
+        releasePlayer();
+        current = id;
+        Uri uri = id.matches("demo[0-2]") ? Uri.parse("asset:///" + id + ".wav") : sources.get(id);
+        if (uri == null) {
+            playError();
+            return;
+        }
         try {
-            if(id.matches("demo[0-2]")) {
-                try(AssetFileDescriptor fd=getAssets().openFd(id+".wav")) {p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());}
-            } else {Uri uri=sources.get(id);if(uri==null)throw new IOException();p.setDataSource(this,uri);}
-            p.setOnPreparedListener(mp->{if(mp!=player)return;prepared=true;if(pendingPosition>0)mp.seekTo(Math.min(pendingPosition,mp.getDuration()));if(wantsPlay)startAudio();});
-            p.setOnCompletionListener(mp->{if(mp==player)event("ended",current);});
-            p.setOnErrorListener((mp,w,e)->{if(mp==player)playError();return true;});
-            p.prepareAsync();
-        } catch(Exception e){playError();}
+            ExoPlayer next = new ExoPlayer.Builder(this).build();
+            player = next;
+            next.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true);
+            next.setHandleAudioBecomingNoisy(true);
+            next.addListener(new Player.Listener() {
+                @Override public void onPlaybackStateChanged(int state) {
+                    if (player != next) return;
+                    if (state == Player.STATE_READY) prepared = true;
+                    if (state == Player.STATE_ENDED) event("ended", id);
+                }
+
+                @Override public void onPlayerError(PlaybackException error) {
+                    if (player == next) playError();
+                }
+            });
+            next.setMediaItem(MediaItem.fromUri(uri), Math.max(0, position));
+            next.setPlayWhenReady(play);
+            next.prepare();
+        } catch (RuntimeException error) {
+            playError();
+        }
     }
-    private void playError(){releasePlayer();event("failure","无法播放此文件，请检查 U 盘连接或选择其他曲目。");}
-    private void startAudio(){
-        if(audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED) player.start();
-        else {wantsPlay=false;event("failure","暂时无法取得音频焦点。");}
+
+    private void playError() {
+        releasePlayer();
+        event("failure", "无法播放此文件，请检查 U 盘连接或选择其他曲目。");
     }
-    private void pauseAudio(){wantsPlay=false;if(prepared && player.isPlaying())player.pause();}
-    private void releasePlayer(){prepared=false;wantsPlay=false;if(player!=null){player.release();player=null;}audio.abandonAudioFocus(focus);}
+
+    private void releasePlayer() {
+        prepared = false;
+        ExoPlayer previous = player;
+        player = null;
+        if (previous != null) previous.release();
+    }
     private final Runnable tick=new Runnable(){public void run(){
-        if(prepared && player!=null) try {event("time",new JSONObject().put("id",current).put("ms",player.getCurrentPosition()).put("duration",player.getDuration()).put("playing",player.isPlaying()));} catch(Exception ignored){}
+        if(prepared && player!=null) try {event("time",new JSONObject().put("id",current).put("ms",player.getCurrentPosition()).put("duration",Math.max(0L,player.getDuration())).put("playing",player.isPlaying()));} catch(Exception ignored){}
         clock.postDelayed(this,450);
     }};
     @Override public void onBackPressed(){web.evaluateJavascript("back()",v->{if("false".equals(v))super.onBackPressed();});}
