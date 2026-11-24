@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data:;script-src 'self';object-src 'none'">
+  <title>DiPlayer · 车载音乐</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong class="brand"><span class="disc" aria-hidden="true"></span>DiPlayer</strong>
+    <nav class="segments" aria-label="主导航">
+      <button id="homeTab" aria-current="page">首页</button>
+      <button id="lib">U 盘曲库</button>
+      <button id="now">正在播放</button>
+    </nav>
+    <button id="pick" class="outline"><span class="glyph" data-icon="usb"></span>选择音乐目录</button>
+  </header>
+  <main id="home" class="screen home">
+    <section class="resume">
+      <h1><span class="glyph" data-icon="playCircle"></span>继续播放</h1>
+      <div id="resumeCard" class="resume-card" hidden>
+        <div id="resumeArt"></div>
+        <div class="resume-caption">
+          <button id="resumeInfo"><strong id="resumeTitle"></strong><small id="resumeArtist"></small></button>
+          <button id="resumeToggle" class="round primary" aria-label="继续播放"></button>
+        </div>
+      </div>
+      <div id="resumeEmpty" class="resume-empty">
+        <p>暂无播放记录</p>
+        <button id="demo" class="primary">试听示例唱片</button>
+      </div>
+    </section>
+    <section class="local">
+      <p id="homeSource" class="muted"></p>
+      <h2><span class="glyph" data-icon="music"></span>本地音乐</h2>
+      <button id="homeFolders" class="entry">
+        <span class="entry-icon glyph" data-icon="folder"></span>
+        <span><strong>文件夹</strong><small>按目录浏览</small></span>
+        <span class="glyph" data-icon="chevron"></span>
+      </button>
+      <button id="homeSongs" class="entry">
+        <span class="entry-icon glyph" data-icon="music"></span>
+        <span><strong>全部歌曲</strong><small>浏览曲库</small></span>
+        <span class="glyph" data-icon="chevron"></span>
+      </button>
+    </section>
+  </main>
+  <main id="player" class="screen player" hidden>
+    <section class="controls">
+      <div id="visual"></div>
+      <div class="identity"><h1 id="title"></h1><p id="artist"></p></div>
+      <div class="player-progress">
+        <span id="elapsed">0:00</span>
+        <div class="wave-slider">
+          <div id="wave" aria-hidden="true"></div>
+          <input id="progress" type="range" min="0" max="1" value="0" aria-label="播放进度">
+        </div>
+        <span id="total">0:00</span>
+      </div>
+      <div class="transport">
+        <button id="prev" class="round" aria-label="上一首"></button>
+        <button id="toggle" class="round primary" aria-label="播放"></button>
+        <button id="next" class="round" aria-label="下一首"></button>
+      </div>
+    </section>
+    <section class="player-side">
+      <div class="section-head">
+        <h2 id="sideTitle">接下来播放</h2>
+        <button id="expand" class="outline" aria-controls="drawer" aria-expanded="false">
+          <span class="glyph" data-icon="queue"></span>播放队列
+        </button>
+      </div>
+      <div id="lyrics" class="lyrics" aria-label="同步歌词" hidden></div>
+      <div id="preview"></div>
+    </section>
+  </main>
+  <main id="library" class="screen library" hidden>
+    <div id="libraryHead" class="section-head">
+      <div class="library-heading"><h1>U 盘曲库</h1><p id="source" class="muted"></p></div>
+      <div class="segments subtabs" aria-label="曲库视图">
+        <button id="folders" aria-pressed="true">文件夹</button>
+        <button id="songs" aria-pressed="false">全部歌曲</button>
+      </div>
+    </div>
+    <section id="contents" aria-label="曲库内容"></section>
+  </main>
+  <footer id="mini" class="mini" hidden>
+    <input id="miniProgress" type="range" min="0" max="1" value="0" aria-label="播放进度">
+    <div class="mini-dock">
+      <button id="miniInfo" aria-label="打开正在播放">
+        <span id="miniArt"></span>
+        <span class="mini-label"><strong id="miniTitle"></strong><small id="miniTime"></small></span>
+      </button>
+      <div class="transport">
+        <button id="miniPrev" class="round" aria-label="上一首"></button>
+        <button id="miniToggle" class="round primary" aria-label="播放"></button>
+        <button id="miniNext" class="round" aria-label="下一首"></button>
+      </div>
+      <button id="miniQueue" class="outline" aria-controls="drawer" aria-expanded="false">
+        <span class="glyph" data-icon="queue"></span>播放队列
+      </button>
+    </div>
+  </footer>
+  <div id="scrim" hidden></div>
+  <section id="drawer" role="dialog" aria-labelledby="queueTitle" hidden>
+    <div class="section-head" id="drawerGrip">
+      <div class="library-heading"><h2 id="queueTitle">播放队列</h2><small id="queueCount" class="muted"></small></div>
+      <button id="close" class="round" aria-label="关闭队列"><span class="glyph" data-icon="close"></span></button>
+    </div>
+    <div id="queue"></div>
+  </section>
+  <aside id="notice" role="status" hidden></aside>
+  <script src="player.js"></script>
+</body>
+</html>

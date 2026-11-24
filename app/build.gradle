@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'cn.yantu.music'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'cn.yantu.music'
+        minSdk 23
+        targetSdk 28
+        versionCode 7
+        versionName '1.6'
+    }
+}
