@@ -1,0 +1,23 @@
+plugins {
+    id 'com.android.application'
+    id 'dev.flutter.flutter-gradle-plugin'
+}
+android {
+    namespace 'cn.yantu.music'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'cn.yantu.music'
+        minSdk 23
+        targetSdk 28
+        versionCode flutter.versionCode
+        versionName flutter.versionName
+    }
+    sourceSets.main {
+        java.srcDirs = ['../../app/src/main/java']
+        assets.srcDirs = ['../../app/src/main/assets']
+        res.srcDirs = ['../../app/src/main/res']
+    }
+}
+flutter { source '../..' }
+dependencies { implementation 'androidx.media3:media3-exoplayer:1.5.1' }
+

@@ -15,7 +15,9 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.DocumentsContract;
 import android.util.Base64;
-import android.webkit.*;
+import io.flutter.embedding.android.FlutterActivity;
+import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.plugin.common.MethodChannel;
 import org.json.*;
 import java.io.*;
 import java.nio.ByteBuffer;
@@ -25,8 +27,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 
-public class PlayerActivity extends Activity {
-    private WebView web;
+public class PlayerActivity extends FlutterActivity {
+    private MethodChannel channel;
+    private final Bridge bridge = new Bridge();
     private final ExecutorService scanner = Executors.newSingleThreadExecutor();
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Map<String,Uri> sources = new ConcurrentHashMap<>();
@@ -46,34 +49,60 @@ public class PlayerActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(5894);
         prefs = getSharedPreferences("player", MODE_PRIVATE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        web = new WebView(this);
-        setContentView(web);
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setAllowContentAccess(false);
-        web.getSettings().setAllowFileAccess(false);
-        web.addJavascriptInterface(new Bridge(), "Deck");
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v,String url) { return true; }
-            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                String path = uri.getPath();
-                if ("https".equals(uri.getScheme()) && "yantu.local".equals(uri.getHost())
-                        && path != null && path.startsWith("/art/")) {
-                    return cover(path.substring(5));
-                }
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        clock.post(tick);
+    }
+
+    @Override public void configureFlutterEngine(FlutterEngine engine) {
+        super.configureFlutterEngine(engine);
+        channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "cn.yantu.music/player");
+        channel.setMethodCallHandler((call, result) -> {
+            switch (call.method) {
+                case "ready": bridge.ready(); break;
+                case "pick": bridge.pick(); break;
+                case "demo": bridge.demo(); break;
+                case "load": bridge.load(call.argument("id"), call.argument("position"), call.argument("play")); break;
+                case "lyrics": bridge.lyrics(call.argument("id"), call.argument("request")); break;
+                case "toggle": bridge.toggle(); break;
+                case "seek": bridge.seek(call.argument("ms")); break;
+                case "cover":
+                    String id = call.argument("id");
+                    scanner.execute(() -> {
+                        byte[] bytes = cover(id);
+                        runOnUiThread(() -> { if (!isDestroyed()) result.success(bytes); });
+                    });
+                    return;
+                case "resume": readResume(result); return;
+                case "save": prefs.edit().putString("flutterResume", (String) call.arguments).apply(); break;
+                default: result.notImplemented(); return;
             }
+            result.success(null);
         });
-        try {
-            loadPlayerPage();
-        } catch (IOException error) {
-            android.util.Log.e("DiPlayer", "Unable to read bundled player assets", error);
-            new AlertDialog.Builder(this).setMessage("无法加载播放器页面。")
-                    .setPositiveButton(android.R.string.ok, (dialog, which) -> finish()).show();
+    }
+
+    private void readResume(MethodChannel.Result result) {
+        if (prefs.contains("flutterResume")) {
+            result.success(prefs.getString("flutterResume", "{}"));
             return;
         }
-        clock.post(tick);
+        // Read the 1.6 installation's origin once on upgrade.
+        android.webkit.WebView legacy = new android.webkit.WebView(this);
+        legacy.getSettings().setDomStorageEnabled(true);
+        legacy.getSettings().setJavaScriptEnabled(true);
+        legacy.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public void onPageFinished(android.webkit.WebView view, String url) {
+                legacy.evaluateJavascript("localStorage.getItem('resume')", encoded -> {
+                    String saved = "{}";
+                    try {
+                        Object decoded = new JSONTokener(encoded).nextValue();
+                        if (decoded instanceof String) saved = new JSONObject((String) decoded).toString();
+                    } catch (JSONException ignored) {}
+                    prefs.edit().putString("flutterResume", saved).apply();
+                    result.success(saved);
+                    legacy.destroy();
+                });
+            }
+        });
+        legacy.loadDataWithBaseURL("https://yantu.local/index.html", "<html></html>", "text/html", "UTF-8", null);
     }
 
     private byte[] readAsset(String name) throws IOException {
@@ -86,21 +115,7 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    private void loadPlayerPage() throws IOException {
-        // Mac.apk uses WKWebView and does not intercept ordinary HTTPS asset requests.
-        String pageUrl = "https://yantu.local/index.html";
-        String nonce = UUID.randomUUID().toString();
-        String html = new String(readAsset("index.html"), StandardCharsets.UTF_8)
-                .replace("script-src 'self'", "script-src 'nonce-" + nonce + "'")
-                .replace("<link rel=\"stylesheet\" href=\"style.css\">",
-                        "<style>" + new String(readAsset("style.css"), StandardCharsets.UTF_8) + "</style>")
-                .replace("<script src=\"player.js\"></script>",
-                        "<script nonce=\"" + nonce + "\">"
-                                + new String(readAsset("player.js"), StandardCharsets.UTF_8) + "</script>");
-        web.loadDataWithBaseURL(pageUrl, html, "text/html", "UTF-8", pageUrl);
-    }
-
-    private WebResourceResponse cover(String id) {
+    private byte[] cover(String id) {
         MediaMetadataRetriever metadata = new MediaMetadataRetriever();
         try {
             Uri uri = sources.get(id);
@@ -119,16 +134,17 @@ public class PlayerActivity extends Activity {
                         ByteArrayOutputStream out = new ByteArrayOutputStream();
                         b.compress(Bitmap.CompressFormat.JPEG,85,out);
                         b.recycle();
-                        return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(out.toByteArray()));
+                        return out.toByteArray();
                     }
                 }
             }
         } catch(Exception ignored) {} finally { try { metadata.release(); } catch(Exception ignored) {} }
-        return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(new byte[0]));
+        return null;
     }
     private void event(String type,Object value) {
-        String script = "window.receive && receive("+JSONObject.quote(type)+","+(value instanceof String ? JSONObject.quote((String)value) : String.valueOf(value))+")";
-        runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript(script,null); });
+        runOnUiThread(() -> {
+            if (!isDestroyed()) channel.invokeMethod(type, value instanceof JSONObject ? value.toString() : value);
+        });
     }
     private String value(String s,String fallback) { return s == null || s.trim().isEmpty() ? fallback : s; }
     private void scan(String source) {
@@ -248,14 +264,14 @@ public class PlayerActivity extends Activity {
     }
 
     public class Bridge {
-        @JavascriptInterface public void ready() { scan(prefs.getString("tree","")); }
-        @JavascriptInterface public void demo() { scan(""); }
-        @JavascriptInterface public void pick() { runOnUiThread(() -> {
+        public void ready() { scan(prefs.getString("tree","")); }
+        public void demo() { scan(""); }
+        public void pick() { runOnUiThread(() -> {
             try {startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),1);}
             catch(ActivityNotFoundException e){event("failure","车机缺少系统文件选择器。");}
         }); }
-        @JavascriptInterface public void load(String id,int position,boolean play) {runOnUiThread(() -> open(id,position,play));}
-        @JavascriptInterface public void lyrics(String id, int request) {
+        public void load(String id,int position,boolean play) {runOnUiThread(() -> open(id,position,play));}
+        public void lyrics(String id, int request) {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 Uri uri = lyricSources.get(id);
@@ -273,8 +289,8 @@ public class PlayerActivity extends Activity {
                 });
             });
         }
-        @JavascriptInterface public void toggle() {runOnUiThread(() -> {if(player==null)return; if(player.getPlayWhenReady()) player.pause(); else player.play();});}
-        @JavascriptInterface public void seek(int ms) {runOnUiThread(() -> {if(player!=null)player.seekTo(Math.max(0,ms));});}
+        public void toggle() {runOnUiThread(() -> {if(player==null)return; if(player.getPlayWhenReady()) player.pause(); else player.play();});}
+        public void seek(int ms) {runOnUiThread(() -> {if(player!=null)player.seekTo(Math.max(0,ms));});}
     }
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
@@ -332,6 +348,6 @@ public class PlayerActivity extends Activity {
         if(prepared && player!=null) try {event("time",new JSONObject().put("id",current).put("ms",player.getCurrentPosition()).put("duration",Math.max(0L,player.getDuration())).put("playing",player.isPlaying()));} catch(Exception ignored){}
         clock.postDelayed(this,450);
     }};
-    @Override public void onBackPressed(){web.evaluateJavascript("back()",v->{if("false".equals(v))super.onBackPressed();});}
-    @Override protected void onDestroy(){generation++;clock.removeCallbacksAndMessages(null);scanner.shutdownNow();releasePlayer();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){generation++;clock.removeCallbacksAndMessages(null);scanner.shutdownNow();releasePlayer();super.onDestroy();}
 }
+
