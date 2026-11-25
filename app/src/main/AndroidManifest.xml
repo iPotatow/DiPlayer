@@ -1,8 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.yantu.music">
-    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28"/>
-    <application android:label="DiPlayer" android:icon="@drawable/record" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
-        <activity android:name=".PlayerActivity" android:screenOrientation="landscape" android:exported="true" android:configChanges="keyboardHidden|orientation|screenSize">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity>
-    </application>
-</manifest>

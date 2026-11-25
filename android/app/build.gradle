@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+    id 'dev.flutter.flutter-gradle-plugin'
+}
+
+def signingStore = providers.environmentVariable('DIPLAYER_KEYSTORE')
+def signingPassword = providers.environmentVariable('DIPLAYER_STORE_PASSWORD')
+def signingKeyPassword = providers.environmentVariable('DIPLAYER_KEY_PASSWORD')
+
+android {
+    namespace 'cn.yantu.music'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'cn.yantu.music'
+        minSdkVersion(23)
+        // Keep the car's existing system-bar contract.
+        targetSdk 28
+        versionCode flutter.versionCode
+        versionName flutter.versionName
+    }
+    signingConfigs {
+        if (signingStore.isPresent()) {
+            release {
+                storeFile file(signingStore.get())
+                storePassword signingPassword.get()
+                keyAlias 'yantu'
+                keyPassword signingKeyPassword.get()
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (signingStore.isPresent()) signingConfig signingConfigs.release
+        }
+    }
+    androidResources { noCompress += ['wav'] }
+    lint {
+        // This APK is distributed directly to head units and retains the 1.6 target SDK.
+        disable 'ExpiredTargetSdkVersion'
+    }
+}
+
+flutter { source '../..' }

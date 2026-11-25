@@ -1,6 +1,5 @@
 package cn.yantu.music;
 
-import android.app.*;
 import android.content.*;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
@@ -9,7 +8,6 @@ import android.media.*;
 import android.net.Uri;
 import android.os.*;
 import android.provider.DocumentsContract;
-import android.util.Base64;
 import android.webkit.*;
 import org.json.*;
 import java.io.*;
@@ -20,9 +18,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 
-public class PlayerActivity extends Activity {
-    private WebView web;
+import android.view.View;
+import android.view.WindowManager;
+import io.flutter.embedding.android.FlutterActivity;
+import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.plugin.common.MethodChannel;
+
+public class PlayerActivity extends FlutterActivity {
+    private MethodChannel channel;
+    private WebView resumeWebView;
+    private Runnable resumeTimeout;
     private final ExecutorService scanner = Executors.newSingleThreadExecutor();
+    private final ExecutorService artwork = Executors.newFixedThreadPool(2);
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Map<String,Uri> sources = new ConcurrentHashMap<>();
     // Replaced on the UI thread when a complete library scan succeeds.
@@ -43,93 +50,164 @@ public class PlayerActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().getDecorView().setSystemUiVisibility(5894);
-        prefs = getSharedPreferences("player", MODE_PRIVATE);
-        audio = (AudioManager)getSystemService(AUDIO_SERVICE);
-        setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        web = new WebView(this);
-        setContentView(web);
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setAllowContentAccess(false);
-        web.getSettings().setAllowFileAccess(false);
-        web.addJavascriptInterface(new Bridge(), "Deck");
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v,String url) { return true; }
-            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                String path = uri.getPath();
-                if ("https".equals(uri.getScheme()) && "yantu.local".equals(uri.getHost())
-                        && path != null && path.startsWith("/art/")) {
-                    return cover(path.substring(5));
-                }
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-            }
-        });
-        try {
-            loadPlayerPage();
-        } catch (IOException error) {
-            android.util.Log.e("DiPlayer", "Unable to read bundled player assets", error);
-            new AlertDialog.Builder(this).setMessage("无法加载播放器页面。")
-                    .setPositiveButton(android.R.string.ok, (dialog, which) -> finish()).show();
-            return;
-        }
+        showSystemBars();
         clock.post(tick);
     }
 
-    private byte[] readAsset(String name) throws IOException {
-        try (InputStream input = getAssets().open(name);
-             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            return output.toByteArray();
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) showSystemBars();
+    }
+
+    private void showSystemBars() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+
+    @Override public void configureFlutterEngine(FlutterEngine engine) {
+        super.configureFlutterEngine(engine);
+        prefs = getSharedPreferences("player", MODE_PRIVATE);
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "diplayer/player");
+        channel.setMethodCallHandler((call, result) -> {
+            switch (call.method) {
+                case "ready": restoreResume(result); return;
+                case "scan": scan(prefs.getString("tree", "")); break;
+                case "demo": scan(""); break;
+                case "pick": pickDirectory(); break;
+                case "load": open(call.argument("id"), call.argument("position"),
+                        Boolean.TRUE.equals(call.argument("play"))); break;
+                case "lyrics": requestLyrics(call.argument("id"), call.argument("request")); break;
+                case "toggle":
+                    if (player != null) {
+                        if (wantsPlay) pauseAudio();
+                        else { wantsPlay = true; if (prepared) startAudio(); }
+                    }
+                    break;
+                case "seek":
+                    pendingPosition = Math.max(0, (Integer) call.arguments);
+                    if (prepared) player.seekTo(Math.min(player.getDuration(), pendingPosition));
+                    break;
+                case "cover":
+                    String id = call.arguments();
+                    artwork.execute(() -> {
+                        byte[] bytes = cover(id);
+                        runOnUiThread(() -> { if (!isDestroyed()) result.success(bytes); });
+                    });
+                    return;
+                case "save": prefs.edit().putString("resume", call.arguments()).apply(); break;
+                default: result.notImplemented(); return;
+            }
+            result.success(null);
+        });
+    }
+
+    private void restoreResume(MethodChannel.Result result) {
+        String saved = prefs.getString("resume", null);
+        if (saved != null || prefs.getBoolean("resumeMigrated", false)) {
+            result.success(saved);
+            return;
+        }
+        // Version 1.6 stored the resume record under this WebView origin.
+        try {
+            resumeWebView = new WebView(this);
+            resumeWebView.getSettings().setJavaScriptEnabled(true);
+            resumeWebView.getSettings().setDomStorageEnabled(true);
+            resumeWebView.getSettings().setBlockNetworkLoads(true);
+            resumeWebView.setWebViewClient(new WebViewClient() {
+                @Override public void onPageFinished(WebView view, String url) {
+                    if (view != resumeWebView) return;
+                    view.evaluateJavascript("localStorage.getItem('resume')", raw -> {
+                        if (view != resumeWebView) return;
+                        String migrated = null;
+                        try {
+                            Object value = new JSONTokener(raw).nextValue();
+                            if (value instanceof String) {
+                                migrated = new JSONObject((String) value).toString();
+                            }
+                        } catch (JSONException | NullPointerException ignored) {}
+                        prefs.edit().putString("resume", migrated)
+                                .putBoolean("resumeMigrated", true).apply();
+                        finishResumeMigration();
+                        result.success(migrated);
+                    });
+                }
+            });
+            resumeTimeout = () -> {
+                finishResumeMigration();
+                result.success(null);
+            };
+            clock.postDelayed(resumeTimeout, 3500);
+            resumeWebView.loadDataWithBaseURL("https://yantu.local/index.html",
+                    "<!doctype html><title>DiPlayer</title>", "text/html", "UTF-8", null);
+        } catch (RuntimeException error) {
+            finishResumeMigration();
+            result.success(null);
         }
     }
 
-    private void loadPlayerPage() throws IOException {
-        // Mac.apk uses WKWebView and does not intercept ordinary HTTPS asset requests.
-        String pageUrl = "https://yantu.local/index.html";
-        String nonce = UUID.randomUUID().toString();
-        String html = new String(readAsset("index.html"), StandardCharsets.UTF_8)
-                .replace("script-src 'self'", "script-src 'nonce-" + nonce + "'")
-                .replace("<link rel=\"stylesheet\" href=\"style.css\">",
-                        "<style>" + new String(readAsset("style.css"), StandardCharsets.UTF_8) + "</style>")
-                .replace("<script src=\"player.js\"></script>",
-                        "<script nonce=\"" + nonce + "\">"
-                                + new String(readAsset("player.js"), StandardCharsets.UTF_8) + "</script>");
-        web.loadDataWithBaseURL(pageUrl, html, "text/html", "UTF-8", pageUrl);
+    private void finishResumeMigration() {
+        if (resumeTimeout != null) clock.removeCallbacks(resumeTimeout);
+        if (resumeWebView != null) {
+            WebView view = resumeWebView;
+            resumeWebView = null;
+            view.destroy();
+        }
     }
 
-    private WebResourceResponse cover(String id) {
-        MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+    private byte[] cover(String id) {
         try {
-            Uri uri = sources.get(id);
-            if (uri != null) {
-                metadata.setDataSource(this,uri);
-                byte[] bytes = metadata.getEmbeddedPicture();
-                if (bytes != null) {
-                    BitmapFactory.Options opts = new BitmapFactory.Options();
-                    opts.inJustDecodeBounds = true;
-                    BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
-                    opts.inSampleSize = 1;
-                    while (Math.max(opts.outWidth,opts.outHeight) / opts.inSampleSize > 1400) opts.inSampleSize *= 2;
-                    opts.inJustDecodeBounds = false;
-                    Bitmap b = BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
-                    if (b != null) {
-                        ByteArrayOutputStream out = new ByteArrayOutputStream();
-                        b.compress(Bitmap.CompressFormat.JPEG,85,out);
-                        b.recycle();
-                        return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(out.toByteArray()));
-                    }
+            if (id.matches("demo[0-2]")) {
+                String[] assets = {"sunset.jpg", "coast.jpg", "wind.jpg"};
+                try (InputStream input = getAssets().open(assets[id.charAt(4) - '0']);
+                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    return output.toByteArray();
                 }
             }
-        } catch(Exception ignored) {} finally { try { metadata.release(); } catch(Exception ignored) {} }
-        return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(new byte[0]));
+        } catch (IOException error) {
+            return null;
+        }
+        Uri uri = sources.get(id);
+        if (uri == null) return null;
+        MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+        try {
+            metadata.setDataSource(this, uri);
+            byte[] bytes = metadata.getEmbeddedPicture();
+            if (bytes != null) {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1000) {
+                    options.inSampleSize *= 2;
+                }
+                options.inJustDecodeBounds = false;
+                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                if (bitmap != null) {
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output);
+                    bitmap.recycle();
+                    return output.toByteArray();
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            try { metadata.release(); } catch (Exception ignored) {}
+        }
+        return null;
     }
-    private void event(String type,Object value) {
-        String script = "window.receive && receive("+JSONObject.quote(type)+","+(value instanceof String ? JSONObject.quote((String)value) : String.valueOf(value))+")";
-        runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript(script,null); });
+
+    private void event(String type, Object value) {
+        runOnUiThread(() -> {
+            if (!isDestroyed() && channel != null) {
+                channel.invokeMethod("event", Arrays.asList(type,
+                        value instanceof JSONObject ? value.toString() : value));
+            }
+        });
     }
     private String value(String s,String fallback) { return s == null || s.trim().isEmpty() ? fallback : s; }
     private void scan(String source) {
@@ -142,12 +220,10 @@ public class PlayerActivity extends Activity {
             try {
                 String label = "示例唱片";
                 if (source.isEmpty()) {
-                    String[] arts = {"sunset.jpg","coast.jpg","wind.jpg"};
                     for (int i = 0; i < TITLES.length; i++) {
-                        String art = "data:image/jpeg;base64," + Base64.encodeToString(readAsset(arts[i]), Base64.NO_WRAP);
                         list.put(new JSONObject().put("id", "demo" + i).put("title", TITLES[i])
                                 .put("artist", "DiPlayer 录音室").put("folder", "公路来信")
-                                .put("ms", 24000).put("art", art));
+                                .put("ms", 24000));
                     }
                 } else {
                     Uri tree = Uri.parse(source);
@@ -197,7 +273,7 @@ public class PlayerActivity extends Activity {
                                 stemsByTrack.put(id, stem);
                                 directoryTracks.put(new JSONObject().put("id", id).put("title", title)
                                         .put("artist", artist).put("folder", value(dir[1], label))
-                                        .put("ms", duration).put("art", "art/" + id));
+                                        .put("ms", duration));
                             }
                         }
                         for (int i = 0; i < directoryTracks.length(); i++) {
@@ -221,7 +297,11 @@ public class PlayerActivity extends Activity {
                     prefs.edit().putString("tree",source).apply();
                     event("library",data);
                 });
-            } catch(Exception e) { if(ticket==generation) event("scanError","请检查 U 盘连接，然后重新选择音乐目录。"); }
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (ticket == generation) event("scanError", "请检查 U 盘连接，然后重新选择音乐目录。");
+                });
+            }
         });
     }
     private String readLyrics(Uri uri) throws IOException {
@@ -248,34 +328,27 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    public class Bridge {
-        @JavascriptInterface public void ready() { scan(prefs.getString("tree","")); }
-        @JavascriptInterface public void demo() { scan(""); }
-        @JavascriptInterface public void pick() { runOnUiThread(() -> {
-            try {startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),1);}
-            catch(ActivityNotFoundException e){event("failure","车机缺少系统文件选择器。");}
-        }); }
-        @JavascriptInterface public void load(String id,int position,boolean play) {runOnUiThread(() -> open(id,position,play));}
-        @JavascriptInterface public void lyrics(String id, int request) {
-            runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                Uri uri = lyricSources.get(id);
-                if (uri == null) return;
-                int ticket = generation;
-                scanner.execute(() -> {
-                    if (ticket != generation) return;
-                    try {
-                        String text = readLyrics(uri);
-                        if (ticket == generation) event("lyrics", new JSONObject()
-                                .put("id", id).put("request", request).put("text", text));
-                    } catch (IOException | SecurityException | JSONException ignored) {
-                        // The playback page displays the upcoming tracks if lyrics cannot be read.
-                    }
-                });
-            });
+    private void pickDirectory() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1);
+        } catch (ActivityNotFoundException error) {
+            event("failure", "车机缺少系统文件选择器。");
         }
-        @JavascriptInterface public void toggle() {runOnUiThread(() -> {if(player==null)return; if(wantsPlay)pauseAudio();else {wantsPlay=true;if(prepared)startAudio();}});}
-        @JavascriptInterface public void seek(int ms) {runOnUiThread(() -> {pendingPosition=Math.max(0,ms);if(prepared)player.seekTo(Math.min(player.getDuration(),pendingPosition));});}
+    }
+
+    private void requestLyrics(String id, int request) {
+        Uri uri = lyricSources.get(id);
+        if (uri == null) return;
+        int ticket = generation;
+        scanner.execute(() -> {
+            if (ticket != generation) return;
+            try {
+                String text = readLyrics(uri);
+                if (ticket == generation) event("lyrics", new JSONObject()
+                        .put("id", id).put("request", request).put("text", text));
+            } catch (IOException | SecurityException | JSONException ignored) {}
+        });
     }
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
@@ -299,16 +372,59 @@ public class PlayerActivity extends Activity {
         } catch(Exception e){playError();}
     }
     private void playError(){releasePlayer();event("failure","无法播放此文件，请检查 U 盘连接或选择其他曲目。");}
-    private void startAudio(){
-        if(audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED) player.start();
-        else {wantsPlay=false;event("failure","暂时无法取得音频焦点。");}
+    private void startAudio() {
+        if (audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            player.start();
+            reportTime();
+        } else {
+            wantsPlay = false;
+            event("failure", "暂时无法取得音频焦点。");
+        }
     }
-    private void pauseAudio(){wantsPlay=false;if(prepared && player.isPlaying())player.pause();}
-    private void releasePlayer(){prepared=false;wantsPlay=false;if(player!=null){player.release();player=null;}audio.abandonAudioFocus(focus);}
-    private final Runnable tick=new Runnable(){public void run(){
-        if(prepared && player!=null) try {event("time",new JSONObject().put("id",current).put("ms",player.getCurrentPosition()).put("duration",player.getDuration()).put("playing",player.isPlaying()));} catch(Exception ignored){}
-        clock.postDelayed(this,450);
-    }};
-    @Override public void onBackPressed(){web.evaluateJavascript("back()",v->{if("false".equals(v))super.onBackPressed();});}
-    @Override protected void onDestroy(){generation++;clock.removeCallbacksAndMessages(null);scanner.shutdownNow();releasePlayer();web.destroy();super.onDestroy();}
+
+    private void pauseAudio() {
+        wantsPlay = false;
+        if (prepared && player != null && player.isPlaying()) {
+            player.pause();
+            reportTime();
+        }
+    }
+
+    private void releasePlayer() {
+        prepared = false;
+        wantsPlay = false;
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+        if (audio != null) audio.abandonAudioFocus(focus);
+    }
+
+    private void reportTime() {
+        if (!prepared || player == null) return;
+        try {
+            event("time", new JSONObject().put("id", current)
+                    .put("ms", player.getCurrentPosition()).put("duration", player.getDuration())
+                    .put("playing", player.isPlaying()));
+        } catch (IllegalStateException | JSONException ignored) {}
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            reportTime();
+            clock.postDelayed(this, 450);
+        }
+    };
+
+    @Override protected void onDestroy() {
+        generation++;
+        clock.removeCallbacksAndMessages(null);
+        finishResumeMigration();
+        scanner.shutdownNow();
+        artwork.shutdownNow();
+        releasePlayer();
+        if (channel != null) channel.setMethodCallHandler(null);
+        super.onDestroy();
+    }
 }

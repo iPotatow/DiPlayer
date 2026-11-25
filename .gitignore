@@ -7,3 +7,6 @@ local.properties
 *.keystore
 *.p12
 *.zip
+.dart_tool/
+.flutter-plugins-dependencies
+**/GeneratedPluginRegistrant.java
