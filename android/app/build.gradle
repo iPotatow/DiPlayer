@@ -29,6 +29,10 @@ android {
         }
     }
     buildTypes {
+        configureEach {
+            ndk.abiFilters.clear()
+            ndk.abiFilters.add('arm64-v8a')
+        }
         release {
             if (signingStore.isPresent()) signingConfig signingConfigs.release
         }

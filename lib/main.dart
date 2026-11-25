@@ -356,9 +356,12 @@ class _DeckState extends State<Deck>
     final brand = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CustomPaint(
-          size: Size.square((width * .033).clamp(29, 44).toDouble()),
-          painter: const RecordMark(),
+        SizedBox.square(
+          dimension: (width * .033).clamp(29, 44).toDouble(),
+          child: Image.asset(
+            'android/app/src/main/res/drawable-nodpi/diplayer_logo.png',
+            excludeFromSemantics: true,
+          ),
         ),
         const SizedBox(width: 9),
         Text(
@@ -1396,31 +1399,6 @@ class _LyricsViewState extends State<LyricsView> {
       );
     },
   );
-}
-
-class RecordMark extends CustomPainter {
-  const RecordMark();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final paint = Paint()
-      ..color = const Color(0xffd47715)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3;
-    for (final ratio in [.47, .37, .27]) {
-      canvas.drawCircle(center, size.width * ratio, paint);
-    }
-    paint
-      ..style = PaintingStyle.fill
-      ..color = accent;
-    canvas.drawCircle(center, size.width * .16, paint);
-    paint.color = ink;
-    canvas.drawCircle(center, size.width * .035, paint);
-  }
-
-  @override
-  bool shouldRepaint(RecordMark oldDelegate) => false;
 }
 
 class PlaybackWave extends CustomPainter {
