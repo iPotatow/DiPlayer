@@ -813,25 +813,30 @@ class _DeckState extends State<Deck>
   Widget nowPlaying(Track current, double width) {
     final controls = LayoutBuilder(
       builder: (context, bounds) {
-        final artSize = math
-            .min(420.0, math.min(bounds.maxWidth * .74, bounds.maxHeight * .58))
-            .clamp(64.0, 420.0);
-        final titleSize = (width * .037).clamp(27, 56).toDouble();
-        return SingleChildScrollView(
+        final titleSize = (width * .028).clamp(24, 42).toDouble();
+        return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Column(
             children: [
-              SizedBox(
-                width: artSize.toDouble(),
-                height: artSize.toDouble(),
-                child: AnimatedSwitcher(
-                  duration: reduced
-                      ? Duration.zero
-                      : const Duration(milliseconds: 220),
-                  child: cover(current, radius: 24, key: ValueKey(current.id)),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, area) {
+                    final side = math.min(420.0, math.min(area.maxWidth, area.maxHeight));
+                    return Center(
+                      child: SizedBox.square(
+                        dimension: side,
+                        child: AnimatedSwitcher(
+                          duration: reduced
+                              ? Duration.zero
+                              : const Duration(milliseconds: 220),
+                          child: cover(current, radius: 24, key: ValueKey(current.id)),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               heading(current.title, size: titleSize),
               Text(
                 current.artist,
@@ -839,11 +844,9 @@ class _DeckState extends State<Deck>
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: muted, fontSize: 16),
               ),
-              const SizedBox(height: 5),
               Progress(player, key: ValueKey(current.id)),
-              const SizedBox(height: 5),
               transport(
-                size: (bounds.maxHeight * .17).clamp(62, 85).toDouble(),
+                size: (bounds.maxHeight * .14).clamp(48, 68).toDouble(),
               ),
             ],
           ),
@@ -1373,16 +1376,17 @@ class _LyricsViewState extends State<LyricsView> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       viewport = constraints.maxHeight;
-      rowHeight = (viewport * .14).clamp(50, 100).toDouble();
-      final lyricSize = (MediaQuery.sizeOf(context).width * .0315)
-          .clamp(20, 48)
+      rowHeight = (viewport * .135).clamp(48, 78).toDouble();
+      final lyricSize = (MediaQuery.sizeOf(context).width * .025)
+          .clamp(20, 36)
           .toDouble();
       final reduced = MediaQuery.disableAnimationsOf(context);
       return ListView.builder(
         controller: scroll,
         itemExtent: rowHeight,
-        padding: EdgeInsets.symmetric(
-          vertical: math.max(0, (viewport - rowHeight) / 2),
+        padding: EdgeInsets.only(
+          top: 8,
+          bottom: math.max(0, viewport - rowHeight - 8),
         ),
         itemCount: widget.player.lyrics.length,
         itemBuilder: (_, i) => Semantics(
