@@ -389,7 +389,7 @@ class _DeckState extends State<Deck>
     final pick = OutlinedButton.icon(
       onPressed: () => player.send('pick'),
       icon: const Icon(DeckIcons.usb, size: 22),
-      label: const Text('选择音乐目录'),
+      label: const Text('选择音乐目录', style: TextStyle(fontSize: 17)),
     );
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: edge(width), vertical: 5),
@@ -423,122 +423,134 @@ class _DeckState extends State<Deck>
   Widget home(Track? current) => LayoutBuilder(
     builder: (context, bounds) {
       final width = bounds.maxWidth;
-      final screen = MediaQuery.sizeOf(context);
-      final height = screen.height;
-      final artHeight = (height * (height <= 560 ? .49 : .52)).clamp(
-        172.0,
-        440.0,
-      );
-      final resume = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          sectionHeading('继续播放', DeckIcons.playCircle),
-          const SizedBox(height: 12),
-          Container(
-            height: artHeight,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: line),
-              color: surface,
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x15432b19),
-                  blurRadius: 24,
-                  offset: Offset(0, 8),
-                ),
-              ],
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: current == null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(player.loading ? '正在读取曲库…' : '暂无播放记录'),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: () => player.send('demo'),
-                          child: const Text('试听示例唱片'),
-                        ),
-                      ],
+      final wide = width > 700;
+      // The page constraints already exclude the system bars, header and dock.
+      final cardLimit = wide
+          ? 440.0
+          : (bounds.maxHeight * .55).clamp(172.0, 440.0).toDouble();
+      final resume = ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: wide
+              ? math.max(240.0, bounds.maxHeight - 20)
+              : double.infinity,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            sectionHeading('继续播放', DeckIcons.playCircle),
+            const SizedBox(height: 12),
+            Flexible(
+              fit: FlexFit.loose,
+              child: Container(
+                height: cardLimit,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: line),
+                  color: surface,
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x15432b19),
+                      blurRadius: 24,
+                      offset: Offset(0, 8),
                     ),
-                  )
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      cover(current, radius: 0),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: DecoratedBox(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Color(0x00181d2c), Color(0xf2181d2c)],
-                              stops: [0, .74],
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: current == null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(player.loading ? '正在读取曲库…' : '暂无播放记录'),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                              onPressed: () => player.send('demo'),
+                              child: const Text('试听示例唱片'),
                             ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 30, 20, 16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: () => navigate(Page.playing),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          current.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: surface,
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: (width * .03)
-                                                .clamp(25, 48)
-                                                .toDouble(),
-                                          ),
-                                        ),
-                                        Text(
-                                          current.artist,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: const Color(0xfff3e6db),
-                                            fontSize: (width * .017)
-                                                .clamp(15, 23)
-                                                .toDouble(),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                playButton(
-                                  size: (width * .054).clamp(54, 78).toDouble(),
-                                ),
-                              ],
-                            ),
-                          ),
+                          ],
                         ),
+                      )
+                    : Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          cover(current, radius: 0),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: DecoratedBox(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [Color(0x00181d2c), Color(0xf2181d2c)],
+                                  stops: [0, .74],
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(20, 30, 20, 16),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Expanded(
+                                      child: InkWell(
+                                        onTap: () => navigate(Page.playing),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              current.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: surface,
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: (width * .03)
+                                                    .clamp(25, 48)
+                                                    .toDouble(),
+                                              ),
+                                            ),
+                                            Text(
+                                              current.artist,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: const Color(0xfff3e6db),
+                                                fontSize: (width * .017)
+                                                    .clamp(15, 23)
+                                                    .toDouble(),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    playButton(
+                                      size: (width * .054).clamp(54, 78).toDouble(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-          ),
-        ],
+              ),
+            ),
+          ],
+        ),
       );
       final local = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Flexible(child: sectionHeading('本地音乐', DeckIcons.music)),
+              const SizedBox(width: 12),
               const Icon(DeckIcons.usb, size: 16, color: muted),
               const SizedBox(width: 8),
               Expanded(
@@ -553,8 +565,6 @@ class _DeckState extends State<Deck>
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          sectionHeading('本地音乐', DeckIcons.music),
           const SizedBox(height: 12),
           homeEntry('文件夹', '按目录浏览', DeckIcons.folder, false, width),
           const Divider(height: 1, color: line),
@@ -916,14 +926,15 @@ class _DeckState extends State<Deck>
                             dimension: width <= 700 ? 40 : 50,
                             child: cover(track),
                           ),
-                          const SizedBox(width: 10),
+                          SizedBox(width: width <= 700 ? 10 : 16),
                           Expanded(
                             child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 heading(
                                   track.title,
-                                  size: (width * .0185)
+                                  size: (width * .021)
                                       .clamp(16, 27)
                                       .toDouble(),
                                 ),
@@ -931,7 +942,9 @@ class _DeckState extends State<Deck>
                                   valueListenable: player.timing,
                                   builder: (_, _, _) => Text(
                                     "${formatTime(player.position)} / ${formatTime(player.duration)}",
-                                    style: const TextStyle(color: muted),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: muted, fontSize: width <= 700 ? 14 : 17),
                                   ),
                                 ),
                               ],
@@ -1065,7 +1078,7 @@ class _DeckState extends State<Deck>
       : OutlinedButton.icon(
           onPressed: () => setQueue(true),
           icon: const Icon(DeckIcons.queue),
-          label: const Text('播放队列'),
+          label: const Text('播放队列', style: TextStyle(fontSize: 17)),
         );
 
   Widget transport({double gap = 20, double size = 52}) => Row(
