@@ -392,7 +392,10 @@ class _DeckState extends State<Deck>
       label: const Text('选择音乐目录', style: TextStyle(fontSize: 17)),
     );
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: edge(width), vertical: 5),
+      padding: EdgeInsets.symmetric(
+        horizontal: edge(width),
+        vertical: width <= 700 ? 5 : 1,
+      ),
       child: width <= 700
           ? Column(
               children: [
@@ -404,7 +407,7 @@ class _DeckState extends State<Deck>
               ],
             )
           : SizedBox(
-              height: 57,
+              height: 54,
               child: Row(
                 children: [
                   Expanded(
