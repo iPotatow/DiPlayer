@@ -246,6 +246,8 @@ public class PlayerActivity extends FlutterActivity {
                             if (c == null) throw new IOException();
                             while (c.moveToNext() && generation == ticket) {
                                 String key=c.getString(0), name=value(c.getString(1),"未命名"), mime=value(c.getString(2),"");
+                                // AppleDouble sidecars copy the audio suffix but contain only metadata.
+                                if (name.startsWith("._")) continue;
                                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                                     dirs.add(new String[]{key,dir[1].isEmpty()?name:dir[1]+"/"+name});
                                     continue;
