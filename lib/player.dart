@@ -56,6 +56,8 @@ class Player extends ChangeNotifier {
   static const channel = MethodChannel('diplayer/player');
 
   List<Track> tracks = [];
+  List<Track> _scannedTracks = [];
+  List<Track> _downloadedTracks = [];
   Map<String, Track> _library = {};
   List<String> order = [];
   List<Lyric> lyrics = [];
@@ -139,7 +141,16 @@ class Player extends ChangeNotifier {
     _seekRequested = -1000;
     _saveSuspendedUntil = 0;
     save();
-    unawaited(send('load', {'id': id, 'position': position, 'play': play}));
+    unawaited(
+      send('load', {
+        'id': id,
+        'position': position,
+        'play': play,
+        'title': track.title,
+        'artist': track.artist,
+        'duration': track.duration,
+      }),
+    );
     final request = ++_request;
     if (track.hasLyrics)
       unawaited(send('lyrics', {'id': id, 'request': request}));
@@ -212,6 +223,50 @@ class Player extends ChangeNotifier {
       case 'library':
         _loadLibrary(jsonDecode(value as String) as Map<String, dynamic>);
         return;
+      case 'mediaStep':
+        step(value as int);
+        return;
+      case 'mediaSeekTo':
+      case 'mediaSeekBy':
+        if (track != null && duration > 0) {
+          final target = type == 'mediaSeekTo'
+              ? value as int
+              : displayedPosition + (value as int);
+          seek(target.clamp(0, duration));
+        }
+        return;
+      case 'usbTrack':
+        final track = Track(
+          jsonDecode(value as String) as Map<String, dynamic>,
+        );
+        _scannedTracks = [
+          for (final item in _scannedTracks)
+            if (item.id != track.id) item,
+          track,
+        ];
+        _sortScannedTracks();
+        _mergeTracks();
+        if (this.track == null) {
+          order = tracks.map((item) => item.id).toList();
+          select(track, play: false);
+          return;
+        }
+      case 'downloads':
+        _downloadedTracks = _readTracks(jsonDecode(value as String));
+        _mergeTracks();
+        if (track == null && tracks.isNotEmpty) {
+          final restored = _library[_resume['id']];
+          final savedPosition = _resume['pos'];
+          order = tracks.map((track) => track.id).toList();
+          select(
+            restored ?? tracks.first,
+            play: false,
+            start: restored != null && savedPosition is num
+                ? savedPosition.toInt().clamp(0, 2147483647)
+                : 0,
+          );
+          return;
+        }
       case 'lyrics':
         final data = jsonDecode(value as String) as Map<String, dynamic>;
         if (data['id'] != id || data['request'] != _request) return;
@@ -252,18 +307,11 @@ class Player extends ChangeNotifier {
     loading = false;
     error = null;
     source = data['label'] as String;
-    tracks = (data['tracks'] as List)
-        .cast<Map<String, dynamic>>()
-        .map(Track.new)
-        .toList();
-    if (data['demo'] != true) {
-      tracks.sort((a, b) {
-        final folder = a.folder.compareTo(b.folder);
-        return folder == 0 ? a.title.compareTo(b.title) : folder;
-      });
-    }
+    _scannedTracks = _readTracks(data['tracks']);
+    _downloadedTracks = _readTracks(data['downloads']);
+    if (data['demo'] != true) _sortScannedTracks();
     _covers.clear();
-    _library = {for (final track in tracks) track.id: track};
+    _mergeTracks();
     final savedId = _resume['id'];
     final savedOrder = _resume['order'];
     final restored = _library[savedId];
@@ -293,6 +341,24 @@ class Player extends ChangeNotifier {
           ? savedPosition.toInt().clamp(0, 2147483647)
           : 0,
     );
+  }
+
+  void _sortScannedTracks() {
+    _scannedTracks.sort((a, b) {
+      final folder = a.folder.compareTo(b.folder);
+      return folder == 0 ? a.title.compareTo(b.title) : folder;
+    });
+  }
+
+  List<Track> _readTracks(Object? tracks) => (tracks as List? ?? [])
+      .cast<Map<String, dynamic>>()
+      .map(Track.new)
+      .toList();
+
+  void _mergeTracks() {
+    tracks = [..._scannedTracks, ..._downloadedTracks];
+    _library = {for (final track in tracks) track.id: track};
+    order = order.where(_library.containsKey).toList();
   }
 
   @override

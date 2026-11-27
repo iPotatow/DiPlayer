@@ -1,10 +1,11 @@
 name: diplayer
 description: Offline music player for landscape Android head units.
 publish_to: none
-version: 1.7.1+9
+version: 1.7.4+12
 environment:
   sdk: ^3.9.0
 dependencies:
+  crypto: ^3.0.6
   flutter:
     sdk: flutter
 dev_dependencies:

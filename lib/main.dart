@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import 'deck_icons.dart';
+import 'kugou_page.dart';
 import 'player.dart';
 
 const paper = Color(0xfff9f5ef);
@@ -80,7 +81,7 @@ class DiPlayer extends StatelessWidget {
   );
 }
 
-enum Page { home, library, playing }
+enum Page { home, library, playing, kugou }
 
 class Deck extends StatefulWidget {
   const Deck({super.key});
@@ -94,6 +95,7 @@ class _DeckState extends State<Deck>
   final player = Player();
   late final AnimationController drawer;
   Page page = Page.home;
+  Page playbackOrigin = Page.home;
   bool allSongs = false;
   String? folder;
   bool queueOpen = false;
@@ -159,6 +161,7 @@ class _DeckState extends State<Deck>
 
   void navigate(Page next, {bool? songs}) {
     setState(() {
+      if (next == Page.playing && page != Page.playing) playbackOrigin = page;
       page = next;
       if (songs != null) {
         allSongs = songs;
@@ -191,6 +194,8 @@ class _DeckState extends State<Deck>
   void back() {
     if (queueOpen) {
       setQueue(false);
+    } else if (page == Page.playing) {
+      navigate(playbackOrigin);
     } else if (page == Page.library && folder != null) {
       setState(() => folder = null);
     } else if (page != Page.home) {
@@ -249,9 +254,10 @@ class _DeckState extends State<Deck>
                               child: switch (page) {
                                 Page.home => home(current),
                                 Page.library => library(),
+                                Page.kugou => const KugouPage(),
                                 Page.playing =>
                                   current == null
-                                      ? const Center(child: Text('曲库中暂无可播放的歌曲'))
+                                      ? libraryState('还没有可播放的歌曲')
                                       : nowPlaying(current, bounds.maxWidth),
                               },
                             ),
@@ -353,34 +359,59 @@ class _DeckState extends State<Deck>
   );
 
   Widget topBar(double width) {
-    final brand = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox.square(
-          dimension: (width * .033).clamp(29, 44).toDouble(),
-          child: Image.asset(
-            'android/app/src/main/res/drawable-nodpi/diplayer_logo.png',
-            excludeFromSemantics: true,
-          ),
-        ),
-        const SizedBox(width: 9),
-        Text(
-          'DiPlayer',
-          style: TextStyle(
-            color: ink,
-            fontSize: (width * .024).clamp(20, 36).toDouble(),
-            fontWeight: FontWeight.w800,
-            fontStyle: FontStyle.italic,
-            letterSpacing: -.8,
-          ),
-        ),
-      ],
+    final backLabel = switch (playbackOrigin) {
+      Page.library => folder ?? '本地曲库',
+      Page.kugou => '酷狗歌单',
+      _ => '首页',
+    };
+    final returnButton = TextButton.icon(
+      onPressed: back,
+      icon: const Icon(Icons.chevron_left),
+      label: title(backLabel),
     );
+    if (page == Page.playing && width <= 760) {
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: edge(width)),
+        child: Row(
+          children: [
+            Flexible(child: returnButton),
+            const Spacer(),
+            const Text('正在播放', style: TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
+    }
+    final brand = page == Page.playing
+        ? returnButton
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: (width * .033).clamp(29, 44).toDouble(),
+                child: Image.asset(
+                  'android/app/src/main/res/drawable-nodpi/diplayer_logo.png',
+                  excludeFromSemantics: true,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Text(
+                'DiPlayer',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: (width * .024).clamp(20, 36).toDouble(),
+                  fontWeight: FontWeight.w800,
+                  fontStyle: FontStyle.italic,
+                  letterSpacing: -.8,
+                ),
+              ),
+            ],
+          );
     final navigation = tabs(
       items: const {
         Page.home: '首页',
-        Page.library: 'U 盘曲库',
+        Page.library: '本地曲库',
         Page.playing: '正在播放',
+        Page.kugou: '酷狗歌单',
       },
       value: page,
       onSelected: navigate,
@@ -392,11 +423,8 @@ class _DeckState extends State<Deck>
       label: const Text('选择音乐目录', style: TextStyle(fontSize: 17)),
     );
     return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: edge(width),
-        vertical: width <= 700 ? 5 : 1,
-      ),
-      child: width <= 700
+      padding: EdgeInsets.fromLTRB(edge(width), 1, edge(width), 3),
+      child: width <= 760
           ? Column(
               children: [
                 Row(
@@ -407,7 +435,7 @@ class _DeckState extends State<Deck>
               ],
             )
           : SizedBox(
-              height: 54,
+              height: 52,
               child: Row(
                 children: [
                   Expanded(
@@ -478,7 +506,10 @@ class _DeckState extends State<Deck>
                     : Stack(
                         fit: StackFit.expand,
                         children: [
-                          cover(current, radius: 0),
+                          GestureDetector(
+                            onTap: () => navigate(Page.playing),
+                            child: cover(current, radius: 0),
+                          ),
                           Positioned(
                             left: 0,
                             right: 0,
@@ -488,12 +519,20 @@ class _DeckState extends State<Deck>
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
-                                  colors: [Color(0x00181d2c), Color(0xf2181d2c)],
+                                  colors: [
+                                    Color(0x00181d2c),
+                                    Color(0xf2181d2c),
+                                  ],
                                   stops: [0, .74],
                                 ),
                               ),
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(20, 30, 20, 16),
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  30,
+                                  20,
+                                  16,
+                                ),
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
@@ -533,7 +572,9 @@ class _DeckState extends State<Deck>
                                     ),
                                     const SizedBox(width: 12),
                                     playButton(
-                                      size: (width * .054).clamp(54, 78).toDouble(),
+                                      size: (width * .054)
+                                          .clamp(54, 78)
+                                          .toDouble(),
                                     ),
                                   ],
                                 ),
@@ -558,7 +599,7 @@ class _DeckState extends State<Deck>
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  player.source.isEmpty ? 'U 盘曲库' : player.source,
+                  player.source.isEmpty ? '本地曲库' : player.source,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: muted,
@@ -661,6 +702,49 @@ class _DeckState extends State<Deck>
     );
   }
 
+  Widget libraryState(String label, {String? error}) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            error == null ? DeckIcons.folder : Icons.error_outline,
+            color: accentOutline,
+            size: 36,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: ink,
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (error != null) Text(error, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              FilledButton(
+                onPressed: () => player.send('pick'),
+                child: Text(error == null ? '选择音乐目录' : '重新选择目录'),
+              ),
+              OutlinedButton(
+                onPressed: () => player.send('demo'),
+                child: const Text('试听示例唱片'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget library() {
     final groups = <String, List<Track>>{};
     for (final track in player.tracks) {
@@ -677,7 +761,7 @@ class _DeckState extends State<Deck>
           if (folder == null) ...[
             Row(
               children: [
-                Flexible(child: sectionHeading('U 盘曲库', DeckIcons.playCircle)),
+                Flexible(child: sectionHeading('本地曲库', DeckIcons.playCircle)),
                 if (player.source.isNotEmpty) ...[
                   const SizedBox(width: 16),
                   const Icon(DeckIcons.usb, color: muted, size: 16),
@@ -738,6 +822,8 @@ class _DeckState extends State<Deck>
               ),
           ],
           const SizedBox(height: 13),
+          if (player.error case final error? when player.tracks.isNotEmpty)
+            Text(error, style: const TextStyle(color: muted)),
           Expanded(
             child: switch ((player.loading, player.error, group.isEmpty)) {
               (true, _, _) => const Center(
@@ -750,31 +836,17 @@ class _DeckState extends State<Deck>
                   ],
                 ),
               ),
-              (false, final String error, _) => Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(error),
-                    TextButton(
-                      onPressed: () => player.send('pick'),
-                      child: const Text('选择音乐目录'),
-                    ),
-                    TextButton(
-                      onPressed: () => player.send('demo'),
-                      child: const Text('试听示例唱片'),
-                    ),
-                  ],
-                ),
-              ),
-              (false, null, true) => const Center(child: Text('此目录中没有可播放的歌曲')),
+              (false, final String error, true) when player.tracks.isEmpty =>
+                libraryState('无法读取音乐目录', error: error),
+              (false, _, true) => libraryState('这个目录里没有可播放的歌曲'),
               _ when allSongs || folder != null => ListView.builder(
-                key: ValueKey(folder ?? 'songs'),
+                key: PageStorageKey((allSongs, folder)),
                 itemCount: group.length,
                 itemBuilder: (_, i) =>
                     trackRow(group[i], () => playGroup(group, group[i])),
               ),
               _ => ListView.builder(
-                key: const ValueKey('folders'),
+                key: const PageStorageKey('folders'),
                 itemCount: folders.length,
                 itemBuilder: (_, i) {
                   final entry = folders[i];
@@ -816,6 +888,40 @@ class _DeckState extends State<Deck>
   Widget nowPlaying(Track current, double width) {
     final controls = LayoutBuilder(
       builder: (context, bounds) {
+        if (bounds.maxHeight < 360) {
+          return Column(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: cover(current, radius: 14),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            heading(current.title, size: 22),
+                            title(current.artist),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Progress(player, key: ValueKey(current.id)),
+              transport(gap: 6, size: 52),
+            ],
+          );
+        }
         final titleSize = (width * .028).clamp(24, 42).toDouble();
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -824,7 +930,10 @@ class _DeckState extends State<Deck>
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, area) {
-                    final side = math.min(420.0, math.min(area.maxWidth, area.maxHeight));
+                    final side = math.min(
+                      420.0,
+                      math.min(area.maxWidth, area.maxHeight),
+                    );
                     return Center(
                       child: SizedBox.square(
                         dimension: side,
@@ -832,7 +941,11 @@ class _DeckState extends State<Deck>
                           duration: reduced
                               ? Duration.zero
                               : const Duration(milliseconds: 220),
-                          child: cover(current, radius: 24, key: ValueKey(current.id)),
+                          child: cover(
+                            current,
+                            radius: 24,
+                            key: ValueKey(current.id),
+                          ),
                         ),
                       ),
                     );
@@ -919,8 +1032,8 @@ class _DeckState extends State<Deck>
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            child: SizedBox(
-              height: width <= 700 ? 52 : 65,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: width <= 700 ? 52 : 65),
               child: Row(
                 children: [
                   Expanded(
@@ -940,17 +1053,20 @@ class _DeckState extends State<Deck>
                               children: [
                                 heading(
                                   track.title,
-                                  size: (width * .021)
-                                      .clamp(16, 27)
-                                      .toDouble(),
+                                  size: (width * .021).clamp(16, 27).toDouble(),
                                 ),
                                 ValueListenableBuilder(
                                   valueListenable: player.timing,
                                   builder: (_, _, _) => Text(
-                                    "${formatTime(player.position)} / ${formatTime(player.duration)}",
+                                    width <= 700
+                                        ? formatTime(player.position)
+                                        : "${formatTime(player.position)} / ${formatTime(player.duration)}",
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: muted, fontSize: width <= 700 ? 14 : 17),
+                                    style: TextStyle(
+                                      color: muted,
+                                      fontSize: width <= 700 ? 14 : 17,
+                                    ),
                                   ),
                                 ),
                               ],

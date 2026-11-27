@@ -7,6 +7,58 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Wide navigation starts just below the top safe area', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 40);
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(Player.channel, null));
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pumpAndSettle();
+
+    final homeTab = tester.getRect(find.widgetWithText(TextButton, '首页'));
+    expect(homeTab.top, inInclusiveRange(32, 37));
+    expect(homeTab.height, greaterThanOrEqualTo(46));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Opens Kugou sign-in and returns to the local deck', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(704, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const session = MethodChannel('diplayer/kugou-session');
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+    messenger.setMockMethodCallHandler(session, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(Player.channel, null);
+      messenger.setMockMethodCallHandler(session, null);
+    });
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('酷狗歌单'));
+    await tester.pumpAndSettle();
+    expect(find.text('酷狗扫码登录'), findsOneWidget);
+    expect(calls, ['read']);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('酷狗扫码登录'), findsNothing);
+    expect(find.text('继续播放'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('LRC offsets and multiple timestamps are applied in playback order', () {
     final lyrics = Lyric.parse(
       '[offset:-100]\n[00:02.5][00:00.05]第一句\n[00:01]第二句',
@@ -84,7 +136,25 @@ void main() {
           }),
         );
         final load = calls.singleWhere((call) => call.method == 'load');
-        expect(load.arguments, {'id': 'b', 'position': 6230, 'play': false});
+        expect(load.arguments, {
+          'id': 'b',
+          'position': 6230,
+          'play': false,
+          'title': '曲目 B',
+          'artist': '歌手',
+          'duration': 24000,
+        });
+        await emit(
+          'usbTrack',
+          jsonEncode({
+            'id': 'kugou-c',
+            'title': '离线曲目',
+            'artist': '歌手',
+            'folder': '酷狗下载',
+            'ms': 24000,
+          }),
+        );
+        expect(calls.where((call) => call.method == 'load'), hasLength(1));
 
         await tester.tap(find.text('正在播放'));
         await tester.pumpAndSettle();
@@ -110,6 +180,28 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byTooltip('关闭播放队列'), findsNothing);
+        await emit('mediaStep', 1);
+        expect(calls.lastWhere((call) => call.method == 'load').arguments, {
+          'id': 'a',
+          'position': 0,
+          'play': true,
+          'title': '曲目 A',
+          'artist': '歌手',
+          'duration': 24000,
+        });
+        await emit('mediaStep', -1);
+        final previous = calls.lastWhere((call) => call.method == 'load');
+        expect((previous.arguments as Map)['id'], 'b');
+        await emit('mediaSeekTo', 20000);
+        expect(
+          calls.lastWhere((call) => call.method == 'seek').arguments,
+          20000,
+        );
+        await emit('mediaSeekBy', 10000);
+        expect(
+          calls.lastWhere((call) => call.method == 'seek').arguments,
+          24000,
+        );
         expect(tester.takeException(), isNull);
       },
     );
