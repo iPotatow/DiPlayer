@@ -30,9 +30,7 @@ import io.flutter.plugin.common.MethodChannel;
 
 public class PlayerActivity extends FlutterActivity {
     private MethodChannel channel;
-    private static final int PICK_LIBRARY = 1, PICK_DOWNLOAD_USB = 2;
-    private MethodChannel.Result pendingUsbPicker;
-    private String libraryTree = "";
+    private static final int PICK_LIBRARY = 1;
     private WebView resumeWebView;
     private Runnable resumeTimeout;
     private final ExecutorService scanner = Executors.newSingleThreadExecutor();
@@ -40,7 +38,6 @@ public class PlayerActivity extends FlutterActivity {
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Map<String,Uri> sources = new ConcurrentHashMap<>();
     // Replaced on the UI thread when a complete library scan succeeds.
-    private volatile Map<String,Uri> downloadSources = Collections.emptyMap();
     private Map<String,Uri> lyricSources = Collections.emptyMap();
     private static final int MAX_LRC_BYTES = 256 * 1024;
     private android.content.SharedPreferences prefs;
@@ -114,8 +111,6 @@ public class PlayerActivity extends FlutterActivity {
     @Override public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
         prefs = getSharedPreferences("player", MODE_PRIVATE);
-        KugouSessionStore.register(this, engine.getDartExecutor().getBinaryMessenger());
-        installDownloadChannel(engine);
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "diplayer/player");
@@ -156,105 +151,6 @@ public class PlayerActivity extends FlutterActivity {
             }
             result.success(null);
         });
-    }
-
-    private void installDownloadChannel(FlutterEngine engine) {
-        new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "diplayer/kugou-download")
-                .setMethodCallHandler((call, result) -> {
-                    if ("destination".equals(call.method)) {
-                        resolveUsbDestination(result);
-                        return;
-                    }
-                    scanner.execute(() -> {
-                        try {
-                            Object response;
-                            switch (call.method) {
-                                case "directory":
-                                    response = KugouUsbStorage.staging(this).getAbsolutePath();
-                                    break;
-                                case "registration":
-                                    response = KugouRegistration.prepare(this, call.argument("userid"), call.argument("token"));
-                                    break;
-                                case "decodeRegistration":
-                                    response = KugouRegistration.decode(call.argument("key"), call.argument("response"));
-                                    break;
-                                case "audioDuration":
-                                    response = KugouDownloads.audioDuration(this, call.arguments());
-                                    break;
-                                case "existsOnUsb":
-                                    response = KugouUsbStorage.findTrack(getContentResolver(),
-                                            Uri.parse(call.argument("destination")), call.argument("hash")) != null;
-                                    break;
-                                case "writeToUsb":
-                                    String tree = call.argument("destination");
-                                    String title = call.argument("title");
-                                    String artist = call.argument("artist");
-                                    String name = artist == null || artist.isEmpty() ? title : artist + " - " + title;
-                                    Number duration = call.argument("duration");
-                                    Uri document = KugouUsbStorage.save(this, Uri.parse(tree), call.argument("hash"),
-                                            name, call.argument("path"));
-                                    JSONObject track = KugouUsbStorage.track(document, title, artist, duration.longValue());
-                                    runOnUiThread(() -> {
-                                        if (isDestroyed()) return;
-                                        if (tree.equals(libraryTree)) {
-                                            sources.put(track.optString("id"), document);
-                                            event("usbTrack", track);
-                                        }
-                                        result.success(null);
-                                    });
-                                    return;
-                                default:
-                                    runOnUiThread(result::notImplemented);
-                                    return;
-                            }
-                            runOnUiThread(() -> { if (!isDestroyed()) result.success(response); });
-                        } catch (Exception error) {
-                            runOnUiThread(() -> {
-                                if (!isDestroyed()) {
-                                    boolean usb = "writeToUsb".equals(call.method) || "existsOnUsb".equals(call.method);
-                                    result.error(usb ? "usb_write" : "kugou_download",
-                                            usb ? "无法写入 U 盘，请检查连接、可用空间和目录权限。" : "无法完成酷狗下载操作。", null);
-                                }
-                            });
-                        }
-                    });
-                });
-    }
-
-    private void resolveUsbDestination(MethodChannel.Result result) {
-        String tree = prefs.getString("tree", "");
-        String approvedTree = prefs.getString("kugouUsbTree", "");
-        scanner.execute(() -> {
-            boolean writable = !tree.isEmpty() && tree.equals(approvedTree)
-                    && KugouUsbStorage.isWritable(getContentResolver(), Uri.parse(tree));
-            runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                if (writable && tree.equals(prefs.getString("tree", ""))) {
-                    result.success(tree);
-                } else if (pendingUsbPicker != null) {
-                    result.error("usb_picker", "请完成当前的 U 盘目录选择。", null);
-                } else {
-                    pendingUsbPicker = result;
-                    try {
-                        Intent picker = directoryIntent(true);
-                        if (!tree.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(tree));
-                        }
-                        startActivityForResult(picker, PICK_DOWNLOAD_USB);
-                    } catch (ActivityNotFoundException error) {
-                        pendingUsbPicker = null;
-                        result.error("usb_picker", "车机缺少系统文件选择器。", null);
-                    }
-                }
-            });
-        });
-    }
-
-    private Intent directoryIntent(boolean writable) {
-        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        if (writable) picker.putExtra(Intent.EXTRA_LOCAL_ONLY, true).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        return picker;
     }
 
     private void restoreResume(MethodChannel.Result result) {
@@ -326,7 +222,6 @@ public class PlayerActivity extends FlutterActivity {
             return null;
         }
         Uri uri = sources.get(id);
-        if (uri == null) uri = downloadSources.get(id);
         if (uri == null) return null;
         MediaMetadataRetriever metadata = new MediaMetadataRetriever();
         try {
@@ -372,8 +267,6 @@ public class PlayerActivity extends FlutterActivity {
             JSONArray list = new JSONArray();
             Map<String,Uri> found = new HashMap<>();
             Map<String,Uri> foundLyrics = new HashMap<>();
-            Map<String,Uri> foundDownloads = new HashMap<>();
-            JSONArray downloads = KugouDownloads.read(this, foundDownloads);
             try {
                 String label = "示例唱片";
                 if (source.isEmpty()) {
@@ -420,14 +313,6 @@ public class PlayerActivity extends FlutterActivity {
                                 if (!mime.startsWith("audio/") && !Arrays.asList(FORMATS).contains(extension)) continue;
                                 String id=UUID.nameUUIDFromBytes(uri.toString().getBytes("UTF-8")).toString();
                                 String title=dot>0?name.substring(0,dot):name, artist="未知歌手";
-                                if (KugouUsbStorage.FOLDER.equals(dir[1])) {
-                                    title = title.replaceFirst(" \\[[a-f0-9]{32}\\]$", "");
-                                    int separator = title.indexOf(" - ");
-                                    if (separator > 0) {
-                                        artist = title.substring(0, separator);
-                                        title = title.substring(separator + 3);
-                                    }
-                                }
                                 long duration=0;
                                 MediaMetadataRetriever m=new MediaMetadataRetriever();
                                 try {
@@ -455,7 +340,7 @@ public class PlayerActivity extends FlutterActivity {
                         }
                     }
                 }
-                JSONObject data=new JSONObject().put("label",label).put("tracks",list).put("downloads",downloads).put("demo",source.isEmpty());
+                JSONObject data=new JSONObject().put("label",label).put("tracks",list).put("demo",source.isEmpty());
                 runOnUiThread(() -> {
                     if (ticket!=generation || isDestroyed()) return;
                     releasePlayer();
@@ -465,16 +350,12 @@ public class PlayerActivity extends FlutterActivity {
                     updateMediaState();
                     sources.clear(); sources.putAll(found);
                     lyricSources = foundLyrics;
-                    downloadSources = foundDownloads;
-                    libraryTree = source;
                     prefs.edit().putString("tree",source).apply();
                     event("library",data);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (ticket != generation || isDestroyed()) return;
-                    downloadSources = foundDownloads;
-                    event("downloads", downloads);
                     event("scanError", "请检查 U 盘连接，然后重新选择音乐目录。");
                 });
             }
@@ -506,7 +387,9 @@ public class PlayerActivity extends FlutterActivity {
 
     private void pickDirectory() {
         try {
-            startActivityForResult(directoryIntent(false), PICK_LIBRARY);
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(picker, PICK_LIBRARY);
         } catch (ActivityNotFoundException error) {
             event("failure", "车机缺少系统文件选择器。");
         }
@@ -527,39 +410,14 @@ public class PlayerActivity extends FlutterActivity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_LIBRARY && request != PICK_DOWNLOAD_USB) return;
-        Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
-        if (tree != null) {
-            int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            try {
-                getContentResolver().takePersistableUriPermission(tree, flags);
-            } catch (SecurityException ignored) {}
-        }
-        if (request == PICK_LIBRARY) {
-            if (tree != null) scan(tree.toString());
-            return;
-        }
-        MethodChannel.Result picker = pendingUsbPicker;
-        pendingUsbPicker = null;
-        if (picker == null) return;
-        if (tree == null) {
-            picker.success(null);
-            return;
-        }
-        scanner.execute(() -> {
-            boolean writable = KugouUsbStorage.isWritable(getContentResolver(), tree);
-            runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                if (!writable) {
-                    picker.error("usb_write", "所选目录无法写入，请选择 U 盘上的可写文件夹。", null);
-                    return;
-                }
-                String destination = tree.toString();
-                prefs.edit().putString("kugouUsbTree", destination).apply();
-                if (!destination.equals(libraryTree)) scan(destination);
-                picker.success(destination);
-            });
-        });
+        if (request != PICK_LIBRARY || result != RESULT_OK || data == null) return;
+        Uri tree = data.getData();
+        if (tree == null) return;
+        int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        try {
+            getContentResolver().takePersistableUriPermission(tree, flags);
+        } catch (SecurityException ignored) {}
+        scan(tree.toString());
     }
     private void open(String id,int position,boolean play) {
         releasePlayer(); current=id; wantsPlay=play; pendingPosition=position;
@@ -572,7 +430,6 @@ public class PlayerActivity extends FlutterActivity {
                 try(AssetFileDescriptor fd=getAssets().openFd(id+".wav")) {p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());}
             } else {
                 Uri uri = sources.get(id);
-                if (uri == null) uri = downloadSources.get(id);
                 if (uri == null) throw new IOException();
                 p.setDataSource(this, uri);
             }

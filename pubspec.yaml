@@ -5,17 +5,13 @@ version: 1.7.4+12
 environment:
   sdk: ^3.9.0
 dependencies:
-  crypto: ^3.0.6
   flutter:
     sdk: flutter
+  phosphor_flutter: ^2.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
 flutter:
   uses-material-design: true
   assets:
-    - android/app/src/main/res/drawable-nodpi/diplayer_logo.png
-  fonts:
-    - family: DiPlayerIcons
-      fonts:
-        - asset: assets/diplayer-icons.ttf
+    - android/app/src/main/assets/sunset.jpg

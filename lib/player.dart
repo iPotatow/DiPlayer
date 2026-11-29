@@ -56,8 +56,6 @@ class Player extends ChangeNotifier {
   static const channel = MethodChannel('diplayer/player');
 
   List<Track> tracks = [];
-  List<Track> _scannedTracks = [];
-  List<Track> _downloadedTracks = [];
   Map<String, Track> _library = {};
   List<String> order = [];
   List<Lyric> lyrics = [];
@@ -235,38 +233,6 @@ class Player extends ChangeNotifier {
           seek(target.clamp(0, duration));
         }
         return;
-      case 'usbTrack':
-        final track = Track(
-          jsonDecode(value as String) as Map<String, dynamic>,
-        );
-        _scannedTracks = [
-          for (final item in _scannedTracks)
-            if (item.id != track.id) item,
-          track,
-        ];
-        _sortScannedTracks();
-        _mergeTracks();
-        if (this.track == null) {
-          order = tracks.map((item) => item.id).toList();
-          select(track, play: false);
-          return;
-        }
-      case 'downloads':
-        _downloadedTracks = _readTracks(jsonDecode(value as String));
-        _mergeTracks();
-        if (track == null && tracks.isNotEmpty) {
-          final restored = _library[_resume['id']];
-          final savedPosition = _resume['pos'];
-          order = tracks.map((track) => track.id).toList();
-          select(
-            restored ?? tracks.first,
-            play: false,
-            start: restored != null && savedPosition is num
-                ? savedPosition.toInt().clamp(0, 2147483647)
-                : 0,
-          );
-          return;
-        }
       case 'lyrics':
         final data = jsonDecode(value as String) as Map<String, dynamic>;
         if (data['id'] != id || data['request'] != _request) return;
@@ -307,11 +273,10 @@ class Player extends ChangeNotifier {
     loading = false;
     error = null;
     source = data['label'] as String;
-    _scannedTracks = _readTracks(data['tracks']);
-    _downloadedTracks = _readTracks(data['downloads']);
-    if (data['demo'] != true) _sortScannedTracks();
+    tracks = _readTracks(data['tracks']);
+    if (data['demo'] != true) _sortTracks();
     _covers.clear();
-    _mergeTracks();
+    _indexTracks();
     final savedId = _resume['id'];
     final savedOrder = _resume['order'];
     final restored = _library[savedId];
@@ -343,8 +308,8 @@ class Player extends ChangeNotifier {
     );
   }
 
-  void _sortScannedTracks() {
-    _scannedTracks.sort((a, b) {
+  void _sortTracks() {
+    tracks.sort((a, b) {
       final folder = a.folder.compareTo(b.folder);
       return folder == 0 ? a.title.compareTo(b.title) : folder;
     });
@@ -355,8 +320,7 @@ class Player extends ChangeNotifier {
       .map(Track.new)
       .toList();
 
-  void _mergeTracks() {
-    tracks = [..._scannedTracks, ..._downloadedTracks];
+  void _indexTracks() {
     _library = {for (final track in tracks) track.id: track};
     order = order.where(_library.containsKey).toList();
   }

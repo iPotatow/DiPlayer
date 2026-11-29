@@ -7,19 +7,10 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import 'deck_icons.dart';
-import 'kugou_page.dart';
 import 'player.dart';
+import 'relief_theme.dart';
 
-const paper = Color(0xfff9f5ef);
-const ink = Color(0xff182539);
-const muted = Color(0xff625e62);
-const accent = Color(0xfff7a534);
-const surface = Color(0xfffffaf5);
-const selected = Color(0xffffdb9d);
-const highlight = Color(0xffffebce);
-const accentInk = Color(0xff653709);
-const accentOutline = Color(0xffb66316);
-const line = Color(0xffe2d4c7);
+const defaultCover = 'android/app/src/main/assets/sunset.jpg';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,19 +41,24 @@ class DiPlayer extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       fontFamily: 'Roboto',
-      colorScheme: ColorScheme.fromSeed(seedColor: accent, surface: paper),
+      colorScheme: ColorScheme.fromSeed(seedColor: accent, surface: paper)
+          .copyWith(
+            primary: accentInk,
+            onSurface: ink,
+            surfaceContainerHighest: selected,
+          ),
       scaffoldBackgroundColor: paper,
       dividerColor: line,
       sliderTheme: const SliderThemeData(
-        activeTrackColor: Color(0xffdf8620),
-        inactiveTrackColor: Color(0xffcfc5bd),
-        thumbColor: Color(0xffdb7a12),
+        activeTrackColor: Color(0xff0088ff),
+        inactiveTrackColor: Color(0xffc7c7cc),
+        thumbColor: Color(0xff0076e0),
         trackHeight: 5,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: accent,
-          foregroundColor: ink,
+          backgroundColor: accentInk,
+          foregroundColor: Colors.white,
         ),
       ),
       listTileTheme: const ListTileThemeData(minTileHeight: 56, textColor: ink),
@@ -81,7 +77,7 @@ class DiPlayer extends StatelessWidget {
   );
 }
 
-enum Page { home, library, playing, kugou }
+enum Page { home, library, playing }
 
 class Deck extends StatefulWidget {
   const Deck({super.key});
@@ -254,7 +250,6 @@ class _DeckState extends State<Deck>
                               child: switch (page) {
                                 Page.home => home(current),
                                 Page.library => library(),
-                                Page.kugou => const KugouPage(),
                                 Page.playing =>
                                   current == null
                                       ? libraryState('还没有可播放的歌曲')
@@ -320,53 +315,55 @@ class _DeckState extends State<Deck>
     required T value,
     required ValueChanged<T> onSelected,
     required double width,
-  }) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: surface,
-      border: Border.all(color: line),
-      borderRadius: BorderRadius.circular(100),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(3),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final item in items.entries)
-            Semantics(
-              selected: item.key == value,
-              child: TextButton(
-                onPressed: () => onSelected(item.key),
-                style: TextButton.styleFrom(
-                  foregroundColor: item.key == value ? accentInk : ink,
-                  backgroundColor: item.key == value
-                      ? selected
-                      : Colors.transparent,
-                  minimumSize: const Size(0, 46),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: (width * .021).clamp(13, 34).toDouble(),
-                  ),
-                  textStyle: TextStyle(
-                    fontSize: (width * .018).clamp(15, 24).toDouble(),
-                    fontWeight: FontWeight.w700,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final item in items.entries)
+          Semantics(
+            selected: item.key == value,
+            child: TextButton(
+              onPressed: () => onSelected(item.key),
+              style: TextButton.styleFrom(
+                foregroundColor: item.key == value ? accentInk : ink,
+                minimumSize: const Size(0, 46),
+                padding: EdgeInsets.symmetric(
+                  horizontal: (width * .021).clamp(13, 34).toDouble(),
+                ),
+                textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontSize: (width * .018).clamp(15, 24).toDouble(),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      width: 3,
+                      color: item.key == value ? accent : Colors.transparent,
+                    ),
                   ),
                 ),
-                child: Text(item.value),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Text(item.value),
+                ),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     ),
   );
 
   Widget topBar(double width) {
     final backLabel = switch (playbackOrigin) {
       Page.library => folder ?? '本地曲库',
-      Page.kugou => '酷狗歌单',
       _ => '首页',
     };
     final returnButton = TextButton.icon(
       onPressed: back,
-      icon: const Icon(Icons.chevron_left),
+      icon: const Icon(DeckIcons.back),
       label: title(backLabel),
     );
     if (page == Page.playing && width <= 760) {
@@ -388,9 +385,10 @@ class _DeckState extends State<Deck>
             children: [
               SizedBox.square(
                 dimension: (width * .033).clamp(29, 44).toDouble(),
-                child: Image.asset(
-                  'android/app/src/main/res/drawable-nodpi/diplayer_logo.png',
-                  excludeFromSemantics: true,
+                child: Icon(
+                  DeckIcons.record,
+                  color: accentInk,
+                  size: (width * .033).clamp(29, 44).toDouble(),
                 ),
               ),
               const SizedBox(width: 9),
@@ -411,7 +409,6 @@ class _DeckState extends State<Deck>
         Page.home: '首页',
         Page.library: '本地曲库',
         Page.playing: '正在播放',
-        Page.kugou: '酷狗歌单',
       },
       value: page,
       onSelected: navigate,
@@ -425,13 +422,20 @@ class _DeckState extends State<Deck>
     return Padding(
       padding: EdgeInsets.fromLTRB(edge(width), 1, edge(width), 3),
       child: width <= 760
-          ? Column(
+          ? Row(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [brand, pick],
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: navigation,
+                  ),
                 ),
-                navigation,
+                const SizedBox(width: 8),
+                IconButton.outlined(
+                  tooltip: '选择音乐目录',
+                  onPressed: () => player.send('pick'),
+                  icon: const Icon(DeckIcons.usb),
+                ),
               ],
             )
           : SizedBox(
@@ -455,185 +459,132 @@ class _DeckState extends State<Deck>
     builder: (context, bounds) {
       final width = bounds.maxWidth;
       final wide = width > 700;
-      // The page constraints already exclude the system bars, header and dock.
-      final cardLimit = wide
-          ? 440.0
-          : (bounds.maxHeight * .55).clamp(172.0, 440.0).toDouble();
-      final resume = ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: wide
-              ? math.max(240.0, bounds.maxHeight - 20)
-              : double.infinity,
+      final compact = bounds.maxHeight < 270;
+      final gap = wide ? 32.0 : 14.0;
+      final samples = <String, Track>{};
+      for (final track in player.tracks) {
+        samples.putIfAbsent(track.folder, () => track);
+        if (samples.length == 3) break;
+      }
+      final art = current == null
+          ? Image.asset(defaultCover, fit: BoxFit.cover)
+          : cover(current, radius: 16);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          edge(width),
+          compact ? 5 : 18,
+          edge(width),
+          compact ? 8 : 20,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            sectionHeading('继续播放', DeckIcons.playCircle),
-            const SizedBox(height: 12),
-            Flexible(
-              fit: FlexFit.loose,
-              child: Container(
-                height: cardLimit,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: line),
-                  color: surface,
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x15432b19),
-                      blurRadius: 24,
-                      offset: Offset(0, 8),
-                    ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: current == null
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+            Expanded(
+              flex: wide ? 10 : 8,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: compact ? 1.45 : 1,
+                  child: DecoratedBox(
+                    decoration: relief(18),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Material(
+                        clipBehavior: Clip.antiAlias,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Stack(
+                          fit: StackFit.expand,
                           children: [
-                            Text(player.loading ? '正在读取曲库…' : '暂无播放记录'),
-                            const SizedBox(height: 12),
-                            FilledButton(
-                              onPressed: () => player.send('demo'),
-                              child: const Text('试听示例唱片'),
-                            ),
+                            art,
+                            if (current != null)
+                              Material(
+                                type: MaterialType.transparency,
+                                child: InkWell(
+                                  onTap: () => navigate(Page.playing),
+                                  child: Semantics(
+                                    button: true,
+                                    label: '打开正在播放',
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
-                      )
-                    : Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          GestureDetector(
-                            onTap: () => navigate(Page.playing),
-                            child: cover(current, radius: 0),
-                          ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: DecoratedBox(
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color(0x00181d2c),
-                                    Color(0xf2181d2c),
-                                  ],
-                                  stops: [0, .74],
-                                ),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  20,
-                                  30,
-                                  20,
-                                  16,
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Expanded(
-                                      child: InkWell(
-                                        onTap: () => navigate(Page.playing),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              current.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: surface,
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: (width * .03)
-                                                    .clamp(25, 48)
-                                                    .toDouble(),
-                                              ),
-                                            ),
-                                            Text(
-                                              current.artist,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: const Color(0xfff3e6db),
-                                                fontSize: (width * .017)
-                                                    .clamp(15, 23)
-                                                    .toDouble(),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    playButton(
-                                      size: (width * .054)
-                                          .clamp(54, 78)
-                                          .toDouble(),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: gap),
+            Expanded(
+              flex: 11,
+              child: ListView(
+                key: const PageStorageKey('home-folders'),
+                children: [
+                  heading(
+                    current?.title ?? '继续播放',
+                    size: compact
+                        ? 26
+                        : (width * .045).clamp(30, 68).toDouble(),
+                  ),
+                  Text(
+                    current?.artist ?? (player.loading ? '正在读取曲库…' : '暂无播放记录'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: muted, fontSize: compact ? 15 : 21),
+                  ),
+                  if (current == null && !player.loading)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => player.send('demo'),
+                        icon: const Icon(DeckIcons.playCircle),
+                        label: const Text('试听示例唱片'),
+                      ),
+                    ),
+                  SizedBox(height: compact ? 4 : 14),
+                  const Divider(height: 1, color: line),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: heading('我的文件夹', size: compact ? 18 : 24),
+                      ),
+                      TextButton(
+                        onPressed: () => navigate(Page.library, songs: false),
+                        child: const Text('查看全部'),
+                      ),
+                    ],
+                  ),
+                  if (samples.isEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () => player.send('pick'),
+                        icon: const Icon(DeckIcons.usb),
+                        label: const Text('选择音乐目录'),
+                      ),
+                    )
+                  else
+                    for (final entry in samples.entries)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                        ),
+                        minTileHeight: compact ? 48 : 66,
+                        leading: SizedBox.square(
+                          dimension: compact ? 38 : 50,
+                          child: cover(entry.value),
+                        ),
+                        title: heading(entry.key, size: compact ? 16 : 20),
+                        trailing: const Icon(DeckIcons.chevron, size: 20),
+                        onTap: () => setState(() {
+                          allSongs = false;
+                          folder = entry.key;
+                          page = Page.library;
+                        }),
+                      ),
+                ],
               ),
             ),
           ],
-        ),
-      );
-      final local = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Flexible(child: sectionHeading('本地音乐', DeckIcons.music)),
-              const SizedBox(width: 12),
-              const Icon(DeckIcons.usb, size: 16, color: muted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  player.source.isEmpty ? '本地曲库' : player.source,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          homeEntry('文件夹', '按目录浏览', DeckIcons.folder, false, width),
-          const Divider(height: 1, color: line),
-          homeEntry('全部歌曲', '浏览曲库', DeckIcons.music, true, width),
-        ],
-      );
-      return SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(edge(width), 8, edge(width), 12),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1640),
-            child: width > 700
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: resume),
-                      SizedBox(width: (width * .047).clamp(25, 84).toDouble()),
-                      Expanded(child: local),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [resume, const SizedBox(height: 25), local],
-                  ),
-          ),
         ),
       );
     },
@@ -654,54 +605,6 @@ class _DeckState extends State<Deck>
     ],
   );
 
-  Widget homeEntry(
-    String name,
-    String subtitle,
-    IconData icon,
-    bool songs,
-    double width,
-  ) {
-    final size = (width * .06).clamp(50, 88).toDouble();
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => navigate(Page.library, songs: songs),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
-        child: Row(
-          children: [
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                color: const Color(0xfff1e7db),
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: Icon(
-                icon,
-                color: const Color(0xffad5910),
-                size: size * .47,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  heading(name, size: (width * .026).clamp(23, 40).toDouble()),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(color: muted, fontSize: 16),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(DeckIcons.chevron, color: ink),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget libraryState(String label, {String? error}) => Center(
     child: SingleChildScrollView(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -709,7 +612,7 @@ class _DeckState extends State<Deck>
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            error == null ? DeckIcons.folder : Icons.error_outline,
+            error == null ? DeckIcons.folder : DeckIcons.warning,
             color: accentOutline,
             size: 36,
           ),
@@ -753,12 +656,43 @@ class _DeckState extends State<Deck>
     final group = folder == null ? player.tracks : groups[folder] ?? [];
     final folders = groups.entries.toList(growable: false);
     final width = MediaQuery.sizeOf(context).width;
+    final compact = MediaQuery.sizeOf(context).height <= 450;
+    final libraryTabs = tabs(
+      items: const {false: '文件夹', true: '全部歌曲'},
+      value: allSongs,
+      width: width,
+      onSelected: (value) => setState(() => allSongs = value),
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(edge(width), 8, edge(width), 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (folder == null) ...[
+          if (folder == null && compact)
+            Row(
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: libraryTabs,
+                  ),
+                ),
+                if (player.source.isNotEmpty) ...[
+                  const SizedBox(width: 12),
+                  const Icon(DeckIcons.usb, size: 16, color: muted),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      player.source,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: muted),
+                    ),
+                  ),
+                ],
+              ],
+            )
+          else if (folder == null) ...[
             Row(
               children: [
                 Flexible(child: sectionHeading('本地曲库', DeckIcons.playCircle)),
@@ -777,35 +711,35 @@ class _DeckState extends State<Deck>
               ],
             ),
             const SizedBox(height: 9),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: tabs(
-                items: const {false: '文件夹', true: '全部歌曲'},
-                value: allSongs,
-                width: width,
-                onSelected: (value) => setState(() => allSongs = value),
-              ),
-            ),
+            Align(alignment: Alignment.centerLeft, child: libraryTabs),
           ] else ...[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: back,
-                icon: const Icon(Icons.chevron_left),
-                style: TextButton.styleFrom(foregroundColor: ink),
-                label: const Text('文件夹'),
+            if (!compact)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: back,
+                  icon: const Icon(DeckIcons.back),
+                  style: TextButton.styleFrom(foregroundColor: ink),
+                  label: const Text('文件夹'),
+                ),
               ),
-            ),
-            if (group.isNotEmpty)
+            if (group.isNotEmpty || compact)
               Row(
                 children: [
-                  SizedBox.square(dimension: 72, child: cover(group.first)),
+                  if (compact)
+                    IconButton(
+                      tooltip: '返回文件夹',
+                      onPressed: back,
+                      icon: const Icon(DeckIcons.back),
+                    )
+                  else
+                    SizedBox.square(dimension: 72, child: cover(group.first)),
                   const SizedBox(width: 15),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        heading(folder!, size: 30),
+                        heading(folder!, size: compact ? 21 : 30),
                         Text(
                           '${group.length} 首歌曲',
                           style: const TextStyle(color: muted),
@@ -814,52 +748,49 @@ class _DeckState extends State<Deck>
                     ),
                   ),
                   FilledButton.icon(
-                    onPressed: () => playGroup(group, group.first),
+                    onPressed: group.isEmpty
+                        ? null
+                        : () => playGroup(group, group.first),
                     icon: const Icon(DeckIcons.play),
                     label: const Text('全部播放'),
                   ),
                 ],
               ),
           ],
-          const SizedBox(height: 13),
+          SizedBox(height: compact ? 5 : 13),
           if (player.error case final error? when player.tracks.isNotEmpty)
             Text(error, style: const TextStyle(color: muted)),
           Expanded(
-            child: switch ((player.loading, player.error, group.isEmpty)) {
-              (true, _, _) => const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('正在扫描音乐目录…'),
-                  ],
+            child: ReliefPanel(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: switch ((player.loading, player.error, group.isEmpty)) {
+                (true, _, _) => const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 12),
+                      Text('正在扫描音乐目录…'),
+                    ],
+                  ),
                 ),
-              ),
-              (false, final String error, true) when player.tracks.isEmpty =>
-                libraryState('无法读取音乐目录', error: error),
-              (false, _, true) => libraryState('这个目录里没有可播放的歌曲'),
-              _ when allSongs || folder != null => ListView.builder(
-                key: PageStorageKey((allSongs, folder)),
-                itemCount: group.length,
-                itemBuilder: (_, i) =>
-                    trackRow(group[i], () => playGroup(group, group[i])),
-              ),
-              _ => ListView.builder(
-                key: const PageStorageKey('folders'),
-                itemCount: folders.length,
-                itemBuilder: (_, i) {
-                  final entry = folders[i];
-                  final name = entry.key;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 9),
-                    child: Material(
-                      color: surface,
-                      shape: RoundedRectangleBorder(
-                        side: const BorderSide(color: line),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      clipBehavior: Clip.antiAlias,
+                (false, final String error, true) when player.tracks.isEmpty =>
+                  libraryState('无法读取音乐目录', error: error),
+                (false, _, true) => libraryState('这个目录里没有可播放的歌曲'),
+                _ when allSongs || folder != null => ListView.builder(
+                  key: PageStorageKey((allSongs, folder)),
+                  itemCount: group.length,
+                  itemBuilder: (_, i) =>
+                      trackRow(group[i], () => playGroup(group, group[i])),
+                ),
+                _ => ListView.builder(
+                  key: const PageStorageKey('folders'),
+                  itemCount: folders.length,
+                  itemBuilder: (_, i) {
+                    final entry = folders[i];
+                    final name = entry.key;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 9),
                       child: ListTile(
                         minTileHeight: 78,
                         leading: SizedBox.square(
@@ -874,11 +805,11 @@ class _DeckState extends State<Deck>
                         trailing: const Icon(DeckIcons.chevron),
                         onTap: () => setState(() => folder = name),
                       ),
-                    ),
-                  );
-                },
-              ),
-            },
+                    );
+                  },
+                ),
+              },
+            ),
           ),
         ],
       ),
@@ -998,7 +929,13 @@ class _DeckState extends State<Deck>
           children: [
             Expanded(flex: 9, child: controls),
             SizedBox(width: (width * .05).clamp(24, 75).toDouble()),
-            Expanded(flex: 11, child: side),
+            Expanded(
+              flex: 11,
+              child: ReliefPanel(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                child: side,
+              ),
+            ),
           ],
         ),
       ),
@@ -1018,96 +955,107 @@ class _DeckState extends State<Deck>
     );
   }
 
-  Widget dock(Track track, double width) => Padding(
-    padding: EdgeInsets.fromLTRB(edge(width), 0, edge(width), 11),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Progress(player, compact: true, key: ValueKey(track.id)),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: surface,
-            border: Border.all(color: line),
-            borderRadius: BorderRadius.circular(21),
+  Widget dock(Track track, double width) {
+    final compact = width <= 760;
+    final details = InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => navigate(Page.playing),
+      child: Row(
+        children: [
+          SizedBox.square(dimension: compact ? 42 : 56, child: cover(track)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                heading(track.title, size: compact ? 17 : 22),
+                Text(
+                  track.artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: muted, fontSize: 15),
+                ),
+              ],
+            ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: width <= 700 ? 52 : 65),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => navigate(Page.playing),
-                      child: Row(
-                        children: [
-                          SizedBox.square(
-                            dimension: width <= 700 ? 40 : 50,
-                            child: cover(track),
-                          ),
-                          SizedBox(width: width <= 700 ? 10 : 16),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                heading(
-                                  track.title,
-                                  size: (width * .021).clamp(16, 27).toDouble(),
-                                ),
-                                ValueListenableBuilder(
-                                  valueListenable: player.timing,
-                                  builder: (_, _, _) => Text(
-                                    width <= 700
-                                        ? formatTime(player.position)
-                                        : "${formatTime(player.position)} / ${formatTime(player.duration)}",
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: muted,
-                                      fontSize: width <= 700 ? 14 : 17,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  transport(
-                    gap: width <= 700
-                        ? 0
-                        : (width * .035).clamp(10, 49).toDouble(),
-                  ),
-                  if (width > 700)
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: queueButton(false),
-                      ),
-                    )
-                  else
-                    queueButton(true),
-                ],
-              ),
+        ],
+      ),
+    );
+    final progress = Row(
+      children: [
+        ValueListenableBuilder(
+          valueListenable: player.timing,
+          builder: (_, _, _) => Text(
+            formatTime(player.position),
+            style: const TextStyle(
+              color: muted,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Progress(player, compact: true, key: ValueKey(track.id)),
+        ),
+        if (!compact) ...[
+          const SizedBox(width: 8),
+          Text(
+            formatTime(player.duration),
+            style: const TextStyle(color: muted),
+          ),
+        ],
       ],
-    ),
-  );
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        edge(width),
+        0,
+        edge(width),
+        compact ? 6 : 12,
+      ),
+      child: DecoratedBox(
+        decoration: relief(18),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 18,
+              vertical: compact ? 3 : 10,
+            ),
+            child: Row(
+              children: [
+                if (compact)
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [details, progress],
+                    ),
+                  )
+                else ...[
+                  Expanded(flex: 3, child: details),
+                  const SizedBox(width: 20),
+                  Expanded(flex: 5, child: progress),
+                ],
+                SizedBox(width: compact ? 10 : 24),
+                transport(gap: compact ? 3 : 14),
+                SizedBox(width: compact ? 4 : 18),
+                queueButton(compact),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget queuePanel(double width) {
     final queue = player.queue;
     return SizedBox(
       width: width,
-      child: Material(
-        color: paper,
-        borderRadius: const BorderRadius.horizontal(left: Radius.circular(22)),
-        clipBehavior: Clip.antiAlias,
-        elevation: 12,
+      child: ReliefPanel(
+        radius: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Column(
           children: [
             GestureDetector(
@@ -1128,7 +1076,7 @@ class _DeckState extends State<Deck>
               },
               onHorizontalDragCancel: () => setQueue(queueOpen),
               child: ListTile(
-                leading: const Icon(Icons.drag_handle),
+                leading: const Icon(DeckIcons.grip),
                 contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
                 title: Row(
                   children: [
@@ -1206,44 +1154,46 @@ class _DeckState extends State<Deck>
   Widget transport({double gap = 20, double size = 52}) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      IconButton(
-        tooltip: '上一首',
-        onPressed: () => player.step(-1),
-        icon: const Icon(DeckIcons.prev),
+      transportButton(DeckIcons.prev, '上一首', () => player.step(-1)),
+      SizedBox(width: gap),
+      transportButton(
+        player.playing ? DeckIcons.pause : DeckIcons.play,
+        player.playing ? '暂停' : '播放',
+        player.toggle,
+        size: size,
+        primary: true,
       ),
       SizedBox(width: gap),
-      playButton(size: size),
-      SizedBox(width: gap),
-      IconButton(
-        tooltip: '下一首',
-        onPressed: () => player.step(1),
-        icon: const Icon(DeckIcons.next),
-      ),
+      transportButton(DeckIcons.next, '下一首', () => player.step(1)),
     ],
   );
 
-  Widget playButton({double size = 52}) {
-    final icon = Icon(
-      player.playing ? DeckIcons.pause : DeckIcons.play,
-      key: ValueKey(player.playing),
-    );
-    return IconButton.filled(
-      style: IconButton.styleFrom(
-        fixedSize: Size.square(size),
-        padding: EdgeInsets.zero,
-        foregroundColor: ink,
-        backgroundColor: accent,
-      ),
-      tooltip: player.playing ? '暂停' : '播放',
-      onPressed: player.toggle,
-      icon: AnimatedSwitcher(
-        duration: reduced ? Duration.zero : const Duration(milliseconds: 120),
-        transitionBuilder: (child, animation) =>
-            FadeTransition(opacity: animation, child: child),
-        child: icon,
-      ),
-    );
-  }
+  Widget transportButton(
+    IconData icon,
+    String label,
+    VoidCallback activate, {
+    double size = 48,
+    bool primary = false,
+  }) => IconButton(
+    tooltip: label,
+    onPressed: activate,
+    style:
+        IconButton.styleFrom(
+          fixedSize: Size.square(size),
+          foregroundColor: primary ? Colors.white : ink,
+          padding: EdgeInsets.zero,
+        ).copyWith(
+          backgroundBuilder: (context, states, child) => DecoratedBox(
+            decoration: relief(
+              size,
+              color: primary ? accent : surface,
+              pressed: states.contains(WidgetState.pressed),
+            ),
+            child: child,
+          ),
+        ),
+    icon: Icon(icon, size: size * .44),
+  );
 
   Widget trackRow(Track track, VoidCallback onTap, {Widget? trailing}) =>
       ListTile(
@@ -1253,9 +1203,30 @@ class _DeckState extends State<Deck>
         minTileHeight: 62,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: line),
+          side: const BorderSide(color: Colors.transparent),
         ),
-        leading: SizedBox.square(dimension: 48, child: cover(track)),
+        leading: SizedBox.square(
+          dimension: 48,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              cover(track),
+              if (track.id == player.id)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xb3182539),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    player.playing ? DeckIcons.waveform : DeckIcons.pause,
+                    color: Colors.white,
+                    size: 24,
+                    semanticLabel: player.playing ? '正在播放' : '当前曲目，已暂停',
+                  ),
+                ),
+            ],
+          ),
+        ),
         title: heading(track.title, size: 18),
         subtitle: Text(
           track.artist,
@@ -1275,7 +1246,7 @@ class _DeckState extends State<Deck>
   Widget cover(Track track, {double radius = 8, Key? key}) => ClipRRect(
     key: key,
     borderRadius: BorderRadius.circular(radius),
-    child: Artwork(player.cover(track.id), track.title),
+    child: Artwork(player.cover(track.id)),
   );
 }
 
@@ -1299,31 +1270,17 @@ String formatTime(int ms) {
 }
 
 class Artwork extends StatelessWidget {
-  const Artwork(this.bytes, this.label, {super.key});
-  final String label;
+  const Artwork(this.bytes, {super.key});
   final Future<Uint8List?> bytes;
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: bytes,
     builder: (context, snapshot) {
-      final placeholder = ColoredBox(
-        color: const Color(0xffeee1d4),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xff54404a),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
+      final placeholder = Image.asset(
+        defaultCover,
+        fit: BoxFit.cover,
+        excludeFromSemantics: true,
       );
       final data = snapshot.data;
       return SizedBox.expand(
@@ -1519,7 +1476,7 @@ class _LyricsViewState extends State<LyricsView> {
                     ? Duration.zero
                     : const Duration(milliseconds: 150),
                 style: TextStyle(
-                  color: i == active ? ink : const Color(0xff6e6766),
+                  color: i == active ? accentInk : muted,
                   fontSize: lyricSize,
                   fontWeight: i == active ? FontWeight.w800 : FontWeight.w500,
                 ),
@@ -1555,13 +1512,13 @@ class PlaybackWave extends CustomPainter {
       path.lineTo(size.width * phase, middle + height);
     }
     final brush = Paint()
-      ..color = const Color(0xffa19b99)
+      ..color = const Color(0xffa4a4ad)
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke;
     canvas.drawPath(path, brush);
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(0, 0, size.width * played, size.height));
-    brush.color = const Color(0xffce6b0d);
+    brush.color = const Color(0xff0088ff);
     canvas.drawPath(path, brush);
     canvas.restore();
   }
@@ -1582,7 +1539,7 @@ class CoverTint extends StatefulWidget {
 }
 
 class _CoverTintState extends State<CoverTint> {
-  static const fallback = Color(0xfff6a46d);
+  static const fallback = Color(0xff8ebcf2);
   Color tint = fallback;
 
   @override

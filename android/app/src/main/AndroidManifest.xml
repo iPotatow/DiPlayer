@@ -1,5 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="DiPlayer" android:icon="@drawable/diplayer_logo" android:theme="@style/PlayerTheme" android:allowBackup="false">
         <activity android:name=".PlayerActivity" android:screenOrientation="landscape" android:exported="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
