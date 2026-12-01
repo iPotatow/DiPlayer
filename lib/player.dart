@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lpinyin/lpinyin.dart';
 
 class Track {
   Track(Map<String, dynamic> data)
@@ -11,12 +13,101 @@ class Track {
       title = data['title'] as String,
       artist = data['artist'] as String,
       folder = data['folder'] as String,
+      fileName = data['file'] as String? ?? '',
+      album = data['album'] as String? ?? '',
+      albumArtist = data['albumArtist'] as String? ?? '',
+      disc = data['disc'] as int? ?? 0,
+      number = data['track'] as int? ?? 0,
       duration = data['ms'] as int,
       hasLyrics = data['lyrics'] == true;
 
   final String id, title, artist, folder;
-  final int duration;
+  final String fileName, album, albumArtist;
+  final int duration, disc, number;
   final bool hasLyrics;
+  late final _searchText = [
+    title,
+    artist,
+    fileName,
+    folder,
+    album,
+  ].join(' ').toLowerCase();
+  late final _pinyin = _hanRuns
+      .allMatches(_searchText)
+      .expand((match) {
+        const separator = '\u0001';
+        try {
+          final syllables = PinyinHelper.getPinyin(
+            match.group(0)!,
+            separator: separator,
+          ).split(separator).where((part) => part.isNotEmpty).toList();
+          return [syllables.join(), syllables.map((part) => part[0]).join()];
+        } on PinyinException {
+          return const <String>[];
+        }
+      })
+      .join(' ');
+
+  bool matchesSearch(String term) =>
+      _searchText.contains(term) ||
+      _romanizedTerm.hasMatch(term) && _pinyin.contains(term);
+
+  late final albumKey = _albumKey();
+  late final albumDisc = disc == 0
+      ? int.tryParse(_discFolder.firstMatch(folder)?.group(1) ?? '') ?? 1
+      : disc;
+
+  String _albumKey() {
+    final folderGroup = folder.replaceFirst(_discFolder, '');
+    final group = albumArtist.isEmpty ? folderGroup : albumArtist;
+    return album.isEmpty ? 'folder:$folder' : 'album:$group\u0000$album';
+  }
+
+  String get albumTitle => album.isEmpty ? folder.split('/').last : album;
+}
+
+final _naturalPart = RegExp(r'\d+|\D+');
+final _discFolder = RegExp(
+  r'(?:^|/)(?:cd|disc|disk)\s*(\d+)$',
+  caseSensitive: false,
+);
+final _hanRuns = RegExp(r'[\u3400-\u9fff]+');
+final _romanizedTerm = RegExp(r'^[a-z]+$');
+
+int naturalCompare(String a, String b) {
+  final left = _naturalPart.allMatches(a.toLowerCase()).iterator;
+  final right = _naturalPart.allMatches(b.toLowerCase()).iterator;
+  while (left.moveNext()) {
+    if (!right.moveNext()) return 1;
+    final x = left.current.group(0)!;
+    final y = right.current.group(0)!;
+    final nx = int.tryParse(x);
+    final ny = int.tryParse(y);
+    final comparison = nx != null && ny != null
+        ? nx.compareTo(ny)
+        : x.compareTo(y);
+    if (comparison != 0) return comparison;
+  }
+  return right.moveNext() ? -1 : a.compareTo(b);
+}
+
+enum RepeatMode {
+  off('顺序播放'),
+  all('列表循环'),
+  one('单曲循环');
+
+  const RepeatMode(this.label);
+  final String label;
+}
+
+class LocalPlaylist {
+  LocalPlaylist(this.id, this.name, this.ids);
+
+  final String id;
+  String name;
+  final List<String> ids;
+
+  Map<String, Object> toJson() => {'id': id, 'name': name, 'tracks': ids};
 }
 
 class Lyric {
@@ -61,8 +152,13 @@ class Player extends ChangeNotifier {
   List<Lyric> lyrics = [];
   String? id;
   String source = '';
+  String scanSource = '';
+  bool usingDemo = false;
   String? error;
   bool loading = true, playing = false, _failed = false, disposed = false;
+  bool available = true;
+  bool scanCancelled = false;
+  int scanned = 0;
   int position = 0, duration = 0, _request = 0;
   late int _anchor;
   int _lastSaved = 0;
@@ -73,9 +169,31 @@ class Player extends ChangeNotifier {
   final notice = ValueNotifier<String?>(null);
   final timing = ValueNotifier<int>(0);
   Map<String, dynamic> _resume = {};
+  final _orderedQueue = <String>[];
+  final _favorites = <String>[];
+  final _recent = <String>[];
+  final playlists = <LocalPlaylist>[];
+  final _random = Random();
+  bool shuffle = false;
+  RepeatMode repeat = RepeatMode.off;
+  String? _recordedTrack;
 
   Track? get track => _library[id];
-  List<Track> get queue => [for (final key in order) _library[key]!];
+  List<Track> get queue => tracksFor(order);
+  List<Track> get favorites => tracksFor(_favorites);
+  List<Track> get recent => tracksFor(_recent);
+  bool isFavorite(Track track) => _favorites.contains(track.id);
+  List<Track> tracksFor(Iterable<String> ids) => [
+    for (final key in ids)
+      if (_library[key] case final track?) track,
+  ];
+
+  List<Track> search(String query) {
+    final terms = query.toLowerCase().trim().split(RegExp(r'\s+'));
+    if (terms.every((term) => term.isEmpty)) return const [];
+    return tracks.where((track) => terms.every(track.matchesSearch)).toList();
+  }
+
   int get displayedPosition {
     if (duration <= 0) return position;
     final elapsed = playing ? _wall.elapsedMilliseconds - _anchor : 0;
@@ -104,12 +222,26 @@ class Player extends ChangeNotifier {
       final value = await channel.invokeMethod<String>('ready');
       if (value != null) {
         final decoded = jsonDecode(value);
-        if (decoded is Map<String, dynamic>) _resume = decoded;
+        if (decoded is Map<String, dynamic>) {
+          _resume = decoded;
+          shuffle = decoded['shuffle'] == true;
+          repeat =
+              RepeatMode.values.asNameMap()[decoded['repeat']] ??
+              RepeatMode.off;
+        }
       }
     } on FormatException {
       // A damaged resume record should still let the library load.
     } on PlatformException {
       // The library remains usable if Android cannot read the resume record.
+    }
+    try {
+      final value = await channel.invokeMethod<String>('catalog');
+      if (value != null) _loadCatalog(jsonDecode(value));
+    } on FormatException {
+      // A damaged catalog should not prevent playback.
+    } on PlatformException {
+      // Older hosts may not have saved a catalog yet.
     }
     if (!disposed) await send('scan');
   }
@@ -130,6 +262,11 @@ class Player extends ChangeNotifier {
   }
 
   void select(Track track, {bool play = true, int start = 0}) {
+    if (play && !available) {
+      notice.value = '请重新连接 U 盘后播放。';
+      return;
+    }
+    if (id != track.id) _recordedTrack = null;
     id = track.id;
     duration = track.duration;
     position = duration == 0 ? start : start.clamp(0, duration);
@@ -157,20 +294,35 @@ class Player extends ChangeNotifier {
   }
 
   void playGroup(List<Track> group, Track track) {
-    order = group.map((track) => track.id).toList();
+    if (!available) {
+      select(track);
+      return;
+    }
+    _orderedQueue
+      ..clear()
+      ..addAll(group.map((track) => track.id).toSet());
+    order = shuffle
+        ? [track.id, ..._shuffled(_orderedQueue.where((id) => id != track.id))]
+        : List.of(_orderedQueue);
     select(track);
   }
 
   void step(int delta) {
     final current = id;
     if (current == null || order.isEmpty) return;
-    final next = (order.indexOf(current) + delta) % order.length;
-    select(_library[order[next]]!);
+    var next = order.indexOf(current) + delta;
+    if (repeat == RepeatMode.all) next %= order.length;
+    if (next < 0 || next >= order.length) return;
+    if (_library[order[next]] case final track?) select(track);
   }
 
   void toggle() {
     final current = track;
     if (current == null) return;
+    if (!available) {
+      notice.value = '请重新连接 U 盘后播放。';
+      return;
+    }
     if (_failed) {
       select(current, start: position);
     } else {
@@ -190,15 +342,175 @@ class Player extends ChangeNotifier {
 
   void reorder(int from, int to) {
     order.insert(to, order.removeAt(from));
+    _queueChanged();
+  }
+
+  List<String> _shuffled(Iterable<String> ids) =>
+      ids.toList()..shuffle(_random);
+
+  void toggleShuffle() {
+    shuffle = !shuffle;
+    final current = id;
+    if (shuffle && current != null && order.contains(current)) {
+      final after = order.indexOf(current) + 1;
+      order = [...order.take(after), ..._shuffled(order.skip(after))];
+    } else if (!shuffle) {
+      order = List.of(_orderedQueue);
+    }
+    _queueChanged();
+  }
+
+  void setRepeat(RepeatMode mode) {
+    repeat = mode;
+    _queueChanged();
+  }
+
+  void enqueue(Track track, {bool next = false}) {
+    if (track.id == id) return;
+    void insert(List<String> ids) {
+      ids.remove(track.id);
+      ids.insert(next ? ids.indexOf(id ?? '') + 1 : ids.length, track.id);
+    }
+
+    insert(order);
+    if (shuffle) insert(_orderedQueue);
+    _queueChanged();
+    notice.value = next ? '已设为下一首' : '已加入队尾';
+  }
+
+  void removeFromQueue(Track track) {
+    if (track.id == id) return;
+    order.remove(track.id);
+    _orderedQueue.remove(track.id);
+    _queueChanged();
+  }
+
+  void clearUpcoming() {
+    final current = order.indexOf(id ?? '');
+    if (current < 0) return;
+    final upcoming = order.skip(current + 1).toSet();
+    order.removeWhere(upcoming.contains);
+    _orderedQueue.removeWhere(upcoming.contains);
+    _queueChanged();
+  }
+
+  void _queueChanged() {
+    if (!shuffle) {
+      _orderedQueue
+        ..clear()
+        ..addAll(order);
+    }
     save();
     notifyListeners();
   }
 
   void save() {
-    if (id == null) return;
-    _resume = {'id': id, 'pos': displayedPosition, 'order': List.of(order)};
+    _resume = {
+      ..._resume,
+      if (id != null && !usingDemo) ...{
+        'id': id,
+        'pos': displayedPosition,
+        'order': List.of(order),
+        'orderedQueue': shuffle ? List.of(_orderedQueue) : null,
+      },
+      'shuffle': shuffle,
+      'repeat': repeat.name,
+    };
     _lastSaved = _wall.elapsedMilliseconds;
     unawaited(send('save', jsonEncode(_resume)));
+  }
+
+  List<String> _savedIds(Object? value) =>
+      value is List ? value.whereType<String>().toSet().toList() : [];
+
+  void _loadCatalog(Object? data) {
+    if (data is! Map<String, dynamic>) return;
+    _favorites.addAll(_savedIds(data['favorites']));
+    _recent.addAll(_savedIds(data['recent']));
+    final saved = data['playlists'];
+    if (saved is! List) return;
+    for (final item in saved.whereType<Map<String, dynamic>>()) {
+      final id = item['id'];
+      final name = item['name'];
+      if (id is String && name is String && name.isNotEmpty) {
+        playlists.add(LocalPlaylist(id, name, _savedIds(item['tracks'])));
+      }
+    }
+  }
+
+  void _catalogChanged() {
+    unawaited(
+      send(
+        'saveCatalog',
+        jsonEncode({
+          'favorites': _favorites,
+          'recent': _recent,
+          'playlists': playlists.map((playlist) => playlist.toJson()).toList(),
+        }),
+      ),
+    );
+    notifyListeners();
+  }
+
+  void toggleFavorite(Track track) {
+    if (!_favorites.remove(track.id)) _favorites.insert(0, track.id);
+    _catalogChanged();
+  }
+
+  void clearRecent() {
+    _recent.clear();
+    _catalogChanged();
+  }
+
+  void _recordPlay() {
+    final current = id;
+    if (current == null || usingDemo || _recordedTrack == current) return;
+    _recordedTrack = current;
+    _recent
+      ..remove(current)
+      ..insert(0, current);
+    if (_recent.length > 100) _recent.removeLast();
+    _catalogChanged();
+  }
+
+  void createPlaylist(String name, [Track? first]) {
+    playlists.add(
+      LocalPlaylist(
+        '${DateTime.now().microsecondsSinceEpoch}-${_random.nextInt(1 << 30)}',
+        name,
+        [if (first != null) first.id],
+      ),
+    );
+    _catalogChanged();
+  }
+
+  void renamePlaylist(LocalPlaylist playlist, String name) {
+    playlist.name = name;
+    _catalogChanged();
+  }
+
+  void deletePlaylist(LocalPlaylist playlist) {
+    playlists.remove(playlist);
+    _catalogChanged();
+  }
+
+  void addToPlaylist(LocalPlaylist playlist, Track track) {
+    if (playlist.ids.contains(track.id)) return;
+    playlist.ids.add(track.id);
+    _catalogChanged();
+    notice.value = '已加入${playlist.name}';
+  }
+
+  void removeFromPlaylist(LocalPlaylist playlist, Track track) {
+    if (playlist.ids.remove(track.id)) _catalogChanged();
+  }
+
+  void movePlaylistTrack(LocalPlaylist playlist, Track track, Track other) {
+    final from = playlist.ids.indexOf(track.id);
+    final to = playlist.ids.indexOf(other.id);
+    if (from < 0 || to < 0 || from == to) return;
+    playlist.ids.insert(to, playlist.ids.removeAt(from));
+    _catalogChanged();
   }
 
   Future<void> _receive(MethodCall call) async {
@@ -209,10 +521,33 @@ class Player extends ChangeNotifier {
     switch (type) {
       case 'loading':
         loading = true;
+        scanCancelled = false;
+        scanned = 0;
+        scanSource = '';
         error = null;
+      case 'scanProgress':
+        if (value case [final String label, final int count]) {
+          scanSource = label;
+          scanned = count;
+        } else if (value is int) {
+          scanned = value;
+        }
+      case 'scanCancelled':
+        loading = false;
+        scanCancelled = true;
       case 'scanError':
         loading = false;
         error = value as String;
+      case 'disconnected':
+        final wasAvailable = available;
+        position = displayedPosition;
+        playing = false;
+        loading = false;
+        available = false;
+        error = value as String;
+        if (id != null) save();
+        if (wasAvailable && id != null) notice.value = error;
+        timing.value++;
       case 'failure':
         playing = false;
         _failed = true;
@@ -223,6 +558,20 @@ class Player extends ChangeNotifier {
         return;
       case 'mediaStep':
         step(value as int);
+        return;
+      case 'mediaPlaySearch':
+        final query = (value as String).trim();
+        final matches = search(query);
+        if (matches.isEmpty) {
+          notice.value = '曲库里没有找到「$query」。';
+        } else {
+          final exact = matches
+              .where(
+                (track) => track.title.toLowerCase() == query.toLowerCase(),
+              )
+              .firstOrNull;
+          playGroup(matches, exact ?? matches.first);
+        }
         return;
       case 'mediaSeekTo':
       case 'mediaSeekBy':
@@ -241,7 +590,10 @@ class Player extends ChangeNotifier {
       case 'ended':
         final current = track;
         if (value != id || current == null) return;
-        if (order.indexOf(current.id) < order.length - 1) {
+        if (repeat == RepeatMode.one) {
+          select(current);
+        } else if (repeat == RepeatMode.all ||
+            order.indexOf(current.id) < order.length - 1) {
           step(1);
         } else {
           select(current, play: false);
@@ -259,6 +611,7 @@ class Player extends ChangeNotifier {
           _anchor = now;
         }
         timing.value++;
+        if (playing && !wasPlaying) _recordPlay();
         if (now >= _saveSuspendedUntil &&
             ((playing && now - _lastSaved > 2000) ||
                 (wasPlaying && !playing))) {
@@ -270,13 +623,40 @@ class Player extends ChangeNotifier {
   }
 
   void _loadLibrary(Map<String, dynamic> data) {
-    loading = false;
+    final cached = data['cached'] == true;
+    final keep = data['sameSource'] == true;
+    final previous = track;
+    final wasAvailable = available;
+    loading = cached;
+    scanCancelled = false;
+    available = data['available'] != false;
     error = null;
     source = data['label'] as String;
+    usingDemo = data['demo'] == true;
     tracks = _readTracks(data['tracks']);
-    if (data['demo'] != true) _sortTracks();
+    if (!usingDemo) _sortTracks();
     _covers.clear();
     _indexTracks();
+    if (keep && previous != null) {
+      // A refresh must not stop the decoder that already has the current file open.
+      if (!_library.containsKey(previous.id) && playing) {
+        _library[previous.id] = previous;
+      }
+      if (_library[id] case final current?) {
+        order = order.where(_library.containsKey).toList();
+        _orderedQueue.removeWhere((key) => !_library.containsKey(key));
+        if (!order.contains(current.id)) order.insert(0, current.id);
+        if (!_orderedQueue.contains(current.id))
+          _orderedQueue.insert(0, current.id);
+        if (!wasAvailable && available) {
+          select(current, play: false, start: position);
+        } else {
+          save();
+          notifyListeners();
+        }
+        return;
+      }
+    }
     final savedId = _resume['id'];
     final savedOrder = _resume['order'];
     final restored = _library[savedId];
@@ -287,8 +667,22 @@ class Player extends ChangeNotifier {
               .toSet()
               .toList()
         : [];
-    if (!order.contains(savedId))
+    final restoredQueue = order.contains(savedId);
+    if (!restoredQueue) {
       order = tracks.map((track) => track.id).toList();
+    }
+    final validIds = order.toSet();
+    final orderedIds = _savedIds(
+      _resume['orderedQueue'],
+    ).where(validIds.contains).toSet();
+    _orderedQueue
+      ..clear()
+      ..addAll(orderedIds)
+      ..addAll(order.where((key) => !orderedIds.contains(key)));
+    if (!restoredQueue && shuffle && order.isNotEmpty) {
+      final first = restored?.id ?? order.first;
+      order = [first, ..._shuffled(order.where((id) => id != first))];
+    }
     if (tracks.isEmpty) {
       id = null;
       playing = false;
@@ -310,8 +704,13 @@ class Player extends ChangeNotifier {
 
   void _sortTracks() {
     tracks.sort((a, b) {
-      final folder = a.folder.compareTo(b.folder);
-      return folder == 0 ? a.title.compareTo(b.title) : folder;
+      final folder = naturalCompare(a.folder, b.folder);
+      return folder == 0
+          ? naturalCompare(
+              a.fileName.isEmpty ? a.title : a.fileName,
+              b.fileName.isEmpty ? b.title : b.fileName,
+            )
+          : folder;
     });
   }
 
@@ -322,7 +721,6 @@ class Player extends ChangeNotifier {
 
   void _indexTracks() {
     _library = {for (final track in tracks) track.id: track};
-    order = order.where(_library.containsKey).toList();
   }
 
   @override

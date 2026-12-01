@@ -1,0 +1,314 @@
+import 'dart:convert';
+
+import 'package:diplayer/kugou_page.dart';
+import 'package:diplayer/kugou_playlist.dart';
+import 'package:diplayer/main.dart';
+import 'package:diplayer/player.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _store = MethodChannel('diplayer/kugou-session');
+const _session = KugouSession('42', 'test-token', '车主');
+
+void main() {
+  testWidgets('Opens My Kugou Playlists without a USB library', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 22, bottom: 28);
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+    messenger.setMockMethodCallHandler(_store, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(Player.channel, null);
+      messenger.setMockMethodCallHandler(_store, null);
+    });
+
+    await tester.pumpWidget(const DiPlayer());
+    await messenger.handlePlatformMessage(
+      Player.channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('event', ['library', '{"label":"","tracks":[]}']),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '本地曲库'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '收藏与歌单'));
+    await tester.pumpAndSettle();
+    final entry = find.text('我的酷狗歌单');
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(find.text('扫码登录'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('QR confirmation loads the account playlists and their tracks', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(640, 360);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 22, bottom: 28);
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final api = _PlaylistApi();
+    String? record;
+    messenger.setMockMethodCallHandler(_store, (call) async {
+      switch (call.method) {
+        case 'read':
+          return record;
+        case 'write':
+          record = call.arguments as String;
+        case 'clear':
+          record = null;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_store, null));
+
+    MaterialApp app({required Key key}) => MaterialApp(
+      home: KugouPage(key: key, createApi: () => api),
+    );
+
+    await tester.pumpWidget(app(key: const ValueKey(1)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码登录'));
+    await tester.pumpAndSettle();
+    expect(find.text('请用手机酷狗音乐概念版扫码。'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('已扫码，请在手机上确认登录。'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(record!), _session.toJson());
+    expect(find.text('车主的酷狗歌单'), findsOneWidget);
+    expect(find.text('我的自建歌单'), findsOneWidget);
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('收藏的歌单'), findsOneWidget);
+    expect(api.pages, [1, 2]);
+
+    await tester.tap(find.text('收藏的歌单'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试曲目'), findsOneWidget);
+    expect(find.text('测试歌手'), findsOneWidget);
+    expect(api.openedId, '2');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(app(key: const ValueKey(2)));
+    await tester.pumpAndSettle();
+    expect(find.text('车主的酷狗歌单'), findsOneWidget);
+    expect(api.pages, [1, 2, 1]);
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    expect(record, isNull);
+    expect(find.text('扫码登录'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Downloads a song and reports a batch spanning multiple pages', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      _store,
+      (_) async => jsonEncode(_session.toJson()),
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(_store, null));
+    final api = _PlaylistApi(downloadsEnabled: true);
+    await tester.pumpWidget(MaterialApp(home: KugouPage(createApi: () => api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的自建歌单'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('导入音源'), findsOneWidget);
+    await tester.tap(find.text('导入音源'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试洛雪音源'), findsOneWidget);
+    await tester.tap(find.byTooltip('下载音质'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('320 kbps'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('下载到 U 盘'));
+    await tester.pumpAndSettle();
+    expect(find.text('已保存到 U 盘的「酷狗下载」文件夹。'), findsOneWidget);
+    expect(api.downloaded, [('测试曲目', KugouDownloadQuality.high)]);
+
+    await tester.tap(find.byTooltip('下载音质'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('FLAC 无损'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下载歌单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始下载'));
+    await tester.pumpAndSettle();
+    expect(api.songPages, [1, 1, 2]);
+    expect(api.downloaded, [
+      ('测试曲目', KugouDownloadQuality.high),
+      ('测试曲目', KugouDownloadQuality.lossless),
+      ('未提供完整音频的曲目', KugouDownloadQuality.lossless),
+    ]);
+    expect(api.refreshes, 2);
+    expect(find.text('已保存 1 首 · 已存在 0 首 · 失败 1 首'), findsOneWidget);
+    await tester.tap(find.text('查看失败曲目'));
+    await tester.pumpAndSettle();
+    expect(find.text('未提供完整音频的曲目'), findsOneWidget);
+    expect(find.text('酷狗未提供完整 MP3。'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(api.downloaded.last, ('未提供完整音频的曲目', KugouDownloadQuality.lossless));
+    expect(api.downloaded, hasLength(4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Expired QR can be replaced and polling stops after leaving', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_store, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(_store, null));
+    final api = _PlaylistApi(status: KugouQrStatus.expired);
+    await tester.pumpWidget(MaterialApp(home: KugouPage(createApi: () => api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码登录'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('二维码已过期，请重新获取。'), findsOneWidget);
+    await tester.tap(find.text('扫码登录'));
+    await tester.pumpAndSettle();
+    expect(api.created, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+    expect(api.polls, 1);
+    expect(api.closed, isTrue);
+  });
+}
+
+class _PlaylistApi extends KugouPlaylistApi {
+  _PlaylistApi({
+    this.status = KugouQrStatus.confirm,
+    this.downloadsEnabled = false,
+  });
+
+  final bool downloadsEnabled;
+  final songPages = <int>[];
+  final downloaded = <(String, KugouDownloadQuality)>[];
+  int refreshes = 0;
+
+  final KugouQrStatus status;
+  final pages = <int>[];
+  String? openedId;
+  int created = 0, polls = 0;
+  bool closed = false;
+
+  @override
+  Future<KugouQr> createQr() async {
+    created++;
+    return (
+      key: 'test-key',
+      image: base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8'
+        '/x8AAwMCAO+/l2sAAAAASUVORK5CYII=',
+      ),
+    );
+  }
+
+  @override
+  Future<KugouQrResult> checkQr(String key) async {
+    expect(key, 'test-key');
+    if (++polls == 1) return (status: status, session: null);
+    return (status: KugouQrStatus.signedIn, session: _session);
+  }
+
+  @override
+  Future<KugouPageResult<KugouPlaylist>> playlists(
+    KugouSession session,
+    int page,
+  ) async {
+    expect(session.toJson(), _session.toJson());
+    pages.add(page);
+    return (
+      items: page == 1
+          ? [const KugouPlaylist('1', '', '我的自建歌单', 1)]
+          : [const KugouPlaylist('2', 'collection_test', '收藏的歌单', 1)],
+      hasMore: page == 1,
+    );
+  }
+
+  @override
+  Future<KugouPageResult<KugouSong>> songs(
+    KugouSession session,
+    KugouPlaylist playlist,
+    int page,
+  ) async {
+    expect(session.toJson(), _session.toJson());
+    openedId = playlist.id;
+    songPages.add(page);
+    if (downloadsEnabled) {
+      return (
+        items: [
+          if (page == 1)
+            const KugouSong(
+              '测试曲目',
+              '测试歌手',
+              hash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            )
+          else
+            const KugouSong(
+              '未提供完整音频的曲目',
+              '测试歌手',
+              hash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            ),
+        ],
+        hasMore: page == 1,
+      );
+    }
+    return (
+      items: [
+        const KugouSong(
+          '测试曲目',
+          '测试歌手',
+          hash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        ),
+      ],
+      hasMore: false,
+    );
+  }
+
+  @override
+  Future<LxDownloadSource?> downloadSource({bool pick = false}) async {
+    if (pick) _sourceImported = true;
+    if (!_sourceImported) return null;
+    return (name: '测试洛雪音源', qualities: KugouDownloadQuality.values);
+  }
+
+  bool _sourceImported = false;
+
+  @override
+  Future<String?> downloadDestination() async => 'content://test/tree/usb';
+
+  @override
+  Future<KugouDownloadResult> download(
+    KugouSong song,
+    String destination, {
+    KugouDownloadQuality quality = KugouDownloadQuality.standard,
+  }) async {
+    expect(destination, 'content://test/tree/usb');
+    downloaded.add((song.title, quality));
+    if (song.title != '测试曲目') throw const KugouException('酷狗未提供完整 MP3。');
+    return KugouDownloadResult.saved;
+  }
+
+  @override
+  Future<void> refreshDownloads(String destination) async => refreshes++;
+
+  @override
+  void close() => closed = true;
+}

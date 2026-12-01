@@ -2,7 +2,6 @@ package cn.yantu.music;
 
 import android.content.*;
 import android.content.res.AssetFileDescriptor;
-import android.database.Cursor;
 import android.graphics.*;
 import android.media.*;
 import android.media.session.MediaSession;
@@ -19,6 +18,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import android.view.View;
 import android.view.KeyEvent;
@@ -31,12 +31,19 @@ import io.flutter.plugin.common.MethodChannel;
 public class PlayerActivity extends FlutterActivity {
     private MethodChannel channel;
     private static final int PICK_LIBRARY = 1;
+    private static final int PICK_DOWNLOAD_USB = 2;
+    private static final String DOWNLOAD_TREE = "kugouUsbTree";
+    private MethodChannel downloadChannel;
+    private LxSourceRuntime lxSource;
+    private MethodChannel.Result pendingDownloadPicker;
+    private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private WebView resumeWebView;
     private Runnable resumeTimeout;
     private final ExecutorService scanner = Executors.newSingleThreadExecutor();
+    private final ExecutorService storageProbe = Executors.newSingleThreadExecutor();
     private final ExecutorService artwork = Executors.newFixedThreadPool(2);
     private final Handler clock = new Handler(Looper.getMainLooper());
-    private final Map<String,Uri> sources = new ConcurrentHashMap<>();
+    private volatile Map<String,Uri> sources = Collections.emptyMap();
     // Replaced on the UI thread when a complete library scan succeeds.
     private Map<String,Uri> lyricSources = Collections.emptyMap();
     private static final int MAX_LRC_BYTES = 256 * 1024;
@@ -49,19 +56,49 @@ public class PlayerActivity extends FlutterActivity {
     private String trackTitle, trackArtist;
     private long trackDuration;
     private boolean prepared, wantsPlay;
+    private boolean resumeAfterFocus, ducked;
     private int pendingPosition;
-    private volatile int generation;
-    private static final String[] FORMATS = {"mp3","m4a","aac","flac","wav","ogg","opus","amr","mp4","wma","aiff"};
-    private static final String[] TITLES = {"落日匝道","海岸慢行","晚风来信"};
-    private final AudioManager.OnAudioFocusChangeListener focus = change -> {
-        if (change < 0) pauseAudio();
+    private UsbLibrary library;
+    private UsbLibrary.Snapshot snapshot;
+    private AtomicBoolean scanCancellation;
+    private String scanningSource;
+    private boolean storageAvailable = true, probingStorage, receiverRegistered, reconnectAllowed;
+    private boolean foreground;
+    private final BroadcastReceiver mediaChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            reconnectAllowed = true;
+            checkStorage(Intent.ACTION_MEDIA_MOUNTED.equals(intent.getAction()));
+        }
     };
+    private final AudioManager.OnAudioFocusChangeListener focus = this::audioFocusChanged;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         showSystemBars();
         applyRemainingStatusBarInset();
         clock.post(tick);
+        IntentFilter media = new IntentFilter();
+        media.addAction(Intent.ACTION_MEDIA_MOUNTED);
+        media.addAction(Intent.ACTION_MEDIA_EJECT);
+        media.addAction(Intent.ACTION_MEDIA_UNMOUNTED);
+        media.addAction(Intent.ACTION_MEDIA_REMOVED);
+        media.addAction(Intent.ACTION_MEDIA_BAD_REMOVAL);
+        media.addDataScheme("file");
+        registerReceiver(mediaChanges, media);
+        receiverRegistered = true;
+        clock.postDelayed(reconnect, 2500);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        reconnectAllowed = true;
+        checkStorage(false);
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -112,14 +149,22 @@ public class PlayerActivity extends FlutterActivity {
         super.configureFlutterEngine(engine);
         prefs = getSharedPreferences("player", MODE_PRIVATE);
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        library = new UsbLibrary(this);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        KugouSessionStore.register(this, engine.getDartExecutor().getBinaryMessenger());
+        installDownloadChannel(engine);
+        lxSource = new LxSourceRuntime(this, engine.getDartExecutor().getBinaryMessenger());
         channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "diplayer/player");
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
                 case "ready": restoreResume(result); return;
                 case "scan": scan(prefs.getString("tree", "")); break;
+                case "cancelScan": cancelScan(true); break;
+                case "catalog": result.success(prefs.getString("catalog", null)); return;
+                case "saveCatalog": prefs.edit().putString("catalog", call.arguments()).apply(); break;
                 case "demo": scan(""); break;
                 case "pick": pickDirectory(); break;
+                case "background": moveTaskToBack(true); break;
                 case "load":
                     trackTitle = call.argument("title");
                     trackArtist = call.argument("artist");
@@ -255,112 +300,142 @@ public class PlayerActivity extends FlutterActivity {
         runOnUiThread(() -> {
             if (!isDestroyed() && channel != null) {
                 channel.invokeMethod("event", Arrays.asList(type,
-                        value instanceof JSONObject || value instanceof JSONArray ? value.toString() : value));
+                        value instanceof JSONObject ? value.toString() : value));
             }
         });
     }
-    private String value(String s,String fallback) { return s == null || s.trim().isEmpty() ? fallback : s; }
     private void scan(String source) {
-        int ticket = ++generation;
-        event("loading",true);
+        cancelScan(false);
+        reconnectAllowed = true;
+        AtomicBoolean cancellation = new AtomicBoolean();
+        scanCancellation = cancellation;
+        scanningSource = source;
+        UsbLibrary.Snapshot currentSnapshot = snapshot;
+        boolean restoreCached = currentSnapshot == null && !source.isEmpty();
+        event("loading", true);
         scanner.execute(() -> {
-            JSONArray list = new JSONArray();
-            Map<String,Uri> found = new HashMap<>();
-            Map<String,Uri> foundLyrics = new HashMap<>();
+            UsbLibrary.Snapshot previous = currentSnapshot != null
+                    && source.equals(currentSnapshot.source) ? currentSnapshot : library.cached(source);
             try {
-                String label = "示例唱片";
-                if (source.isEmpty()) {
-                    for (int i = 0; i < TITLES.length; i++) {
-                        list.put(new JSONObject().put("id", "demo" + i).put("title", TITLES[i])
-                                .put("artist", "DiPlayer 录音室").put("folder", "公路来信")
-                                .put("ms", 24000));
-                    }
-                } else {
-                    Uri tree = Uri.parse(source);
-                    String root = DocumentsContract.getTreeDocumentId(tree);
-                    Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree,root);
-                    try (Cursor c=getContentResolver().query(doc,new String[]{"_display_name"},null,null,null)) {
-                        label = c!=null && c.moveToFirst() ? value(c.getString(0),"U 盘") : "U 盘";
-                    }
-                    ArrayDeque<String[]> dirs = new ArrayDeque<>();
-                    dirs.add(new String[]{root,""});
-                    Set<String> visited = new HashSet<>();
-                    while (!dirs.isEmpty() && generation == ticket) {
-                        String[] dir = dirs.removeFirst();
-                        if (!visited.add(dir[0])) continue;
-                        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,dir[0]);
-                        Map<String,Uri> lyricsInDirectory = new HashMap<>();
-                        Map<String,String> stemsByTrack = new HashMap<>();
-                        JSONArray directoryTracks = new JSONArray();
-                        try (Cursor c=getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type"},null,null,null)) {
-                            if (c == null) throw new IOException();
-                            while (c.moveToNext() && generation == ticket) {
-                                String key=c.getString(0), name=value(c.getString(1),"未命名"), mime=value(c.getString(2),"");
-                                // AppleDouble sidecars copy the audio suffix but contain only metadata.
-                                if (name.startsWith("._")) continue;
-                                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                                    dirs.add(new String[]{key,dir[1].isEmpty()?name:dir[1]+"/"+name});
-                                    continue;
-                                }
-                                int dot=name.lastIndexOf('.');
-                                String extension = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
-                                String stem = (dot > 0 ? name.substring(0, dot) : name).toLowerCase(Locale.ROOT);
-                                Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, key);
-                                if ("lrc".equals(extension)) {
-                                    if (!lyricsInDirectory.containsKey(stem)) lyricsInDirectory.put(stem, uri);
-                                    continue;
-                                }
-                                if (!mime.startsWith("audio/") && !Arrays.asList(FORMATS).contains(extension)) continue;
-                                String id=UUID.nameUUIDFromBytes(uri.toString().getBytes("UTF-8")).toString();
-                                String title=dot>0?name.substring(0,dot):name, artist="未知歌手";
-                                long duration=0;
-                                MediaMetadataRetriever m=new MediaMetadataRetriever();
-                                try {
-                                    m.setDataSource(this,uri);
-                                    title=value(m.extractMetadata(7),title);
-                                    artist=value(m.extractMetadata(2),artist);
-                                    duration=Long.parseLong(value(m.extractMetadata(9),"0"));
-                                } catch(Exception ignored) {} finally { try {m.release();} catch(Exception ignored) {} }
-                                found.put(id,uri);
-                                stemsByTrack.put(id, stem);
-                                directoryTracks.put(new JSONObject().put("id", id).put("title", title)
-                                        .put("artist", artist).put("folder", value(dir[1], label))
-                                        .put("ms", duration));
-                            }
-                        }
-                        for (int i = 0; i < directoryTracks.length(); i++) {
-                            JSONObject track = directoryTracks.getJSONObject(i);
-                            String id = track.getString("id");
-                            Uri lyric = lyricsInDirectory.get(stemsByTrack.get(id));
-                            if (lyric != null) {
-                                foundLyrics.put(id, lyric);
-                                track.put("lyrics", true);
-                            }
-                            list.put(track);
-                        }
-                    }
+                if (restoreCached && previous != null && !cancellation.get()) {
+                    boolean reachable = library.isReachable(source);
+                    publishLibrary(previous, true, false, reachable, cancellation);
+                    if (!reachable) throw new IOException("Music directory is offline");
                 }
-                JSONObject data=new JSONObject().put("label",label).put("tracks",list).put("demo",source.isEmpty());
+                UsbLibrary.Snapshot indexed = library.scan(source, previous, cancellation, (label, count) ->
+                        runOnUiThread(() -> {
+                            if (scanCancellation == cancellation) {
+                                event("scanProgress", Arrays.asList(label, count));
+                            }
+                        }));
+                if (!cancellation.get()) {
+                    library.save(indexed);
+                    boolean sameSource = currentSnapshot != null
+                            ? source.equals(currentSnapshot.source) : restoreCached && previous != null;
+                    publishLibrary(indexed, false, sameSource, true, cancellation);
+                }
+            } catch (CancellationException ignored) {
+                // Cancellation keeps the last complete snapshot.
+            } catch (IOException | JSONException | RuntimeException failure) {
+                boolean sameSelection = !source.isEmpty() && (currentSnapshot == null
+                        ? source.equals(prefs.getString("tree", ""))
+                        : source.equals(currentSnapshot.source));
+                boolean disconnected = sameSelection && !library.isReachable(source);
                 runOnUiThread(() -> {
-                    if (ticket!=generation || isDestroyed()) return;
-                    releasePlayer();
-                    current = "";
-                    if (mediaSession != null) mediaSession.setActive(false);
-                    updateMediaMetadata();
-                    updateMediaState();
-                    sources.clear(); sources.putAll(found);
-                    lyricSources = foundLyrics;
-                    prefs.edit().putString("tree",source).apply();
-                    event("library",data);
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> {
-                    if (ticket != generation || isDestroyed()) return;
-                    event("scanError", "请检查 U 盘连接，然后重新选择音乐目录。");
+                    if (scanCancellation != cancellation || isDestroyed()) return;
+                    scanCancellation = null;
+                    scanningSource = null;
+                    if (disconnected) disconnectStorage();
+                    else event("scanError", "无法完成扫描，请检查 U 盘后重试。");
                 });
             }
         });
     }
+
+    private void publishLibrary(UsbLibrary.Snapshot indexed, boolean cached, boolean sameSource,
+                                boolean reachable, AtomicBoolean cancellation) throws JSONException {
+        String data = indexed.event(cached, sameSource, reachable).toString();
+        runOnUiThread(() -> {
+            if (scanCancellation != cancellation || isDestroyed()) return;
+            if (!sameSource) {
+                releasePlayer();
+                current = "";
+                if (mediaSession != null) mediaSession.setActive(false);
+                updateMediaMetadata();
+                updateMediaState();
+            }
+            snapshot = indexed;
+            storageAvailable = reachable;
+            sources = indexed.files;
+            lyricSources = indexed.lyrics;
+            if (!cached) {
+                scanCancellation = null;
+                scanningSource = null;
+                if (!indexed.source.isEmpty()) {
+                    prefs.edit().putString("tree", indexed.source).apply();
+                }
+            }
+            event("library", data);
+        });
+    }
+
+    private void cancelScan(boolean notify) {
+        if (scanCancellation == null) return;
+        scanCancellation.set(true);
+        scanCancellation = null;
+        scanningSource = null;
+        if (notify) {
+            reconnectAllowed = false;
+            event("scanCancelled", true);
+        }
+    }
+
+    private void disconnectStorage() {
+        storageAvailable = false;
+        reportTime();
+        if (prepared && player != null) {
+            try { pendingPosition = player.getCurrentPosition(); }
+            catch (IllegalStateException ignored) {}
+        }
+        releasePlayer();
+        if (mediaSession != null) mediaSession.setActive(false);
+        updateMediaState();
+        event("disconnected", "U 盘未连接。重新插入后可以继续播放。");
+    }
+
+    private void checkStorage(boolean mounted) {
+        if (library == null || probingStorage || isDestroyed()) return;
+        String source = snapshot == null ? prefs.getString("tree", "") : snapshot.source;
+        if (source.isEmpty()) return;
+        probingStorage = true;
+        storageProbe.execute(() -> {
+            boolean reachable = library.isReachable(source);
+            runOnUiThread(() -> {
+                probingStorage = false;
+                if (isDestroyed()) return;
+                String selected = snapshot == null ? prefs.getString("tree", "") : snapshot.source;
+                if (!source.equals(selected)) return;
+                if (!reachable && storageAvailable && snapshot != null && !mounted) {
+                    if (source.equals(scanningSource)) cancelScan(false);
+                    disconnectStorage();
+                    if (scanCancellation != null) event("loading", true);
+                } else if (reachable && !storageAvailable && reconnectAllowed
+                        && scanCancellation == null) {
+                    scan(source);
+                }
+            });
+        });
+    }
+
+    private final Runnable reconnect = new Runnable() {
+        @Override public void run() {
+            if (foreground && !storageAvailable && reconnectAllowed && scanCancellation == null) {
+                checkStorage(false);
+            }
+            clock.postDelayed(this, 2500);
+        }
+    };
+
     private String readLyrics(Uri uri) throws IOException {
         try (InputStream input = getContentResolver().openInputStream(uri);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -385,6 +460,108 @@ public class PlayerActivity extends FlutterActivity {
         }
     }
 
+    private void installDownloadChannel(FlutterEngine engine) {
+        downloadChannel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),
+                "diplayer/kugou-download");
+        downloadChannel.setMethodCallHandler((call, result) -> {
+            if ("refresh".equals(call.method)) {
+                String destination = call.arguments();
+                String selected = scanningSource != null ? scanningSource : prefs.getString("tree", "");
+                if (prefs.getString(DOWNLOAD_TREE, "").equals(destination)
+                        && (destination.equals(selected) || selected.isEmpty())) {
+                    scan(destination);
+                }
+                result.success(null);
+                return;
+            }
+            downloads.execute(() -> {
+                try {
+                    Object response;
+                    switch (call.method) {
+                        case "destination":
+                            resolveDownloadDestination(result);
+                            return;
+                        case "directory":
+                            response = KugouUsbStorage.staging(this).getAbsolutePath();
+                            break;
+                        case "audioDuration":
+                            response = KugouUsbStorage.audioDuration(this, call.argument("path"),
+                                    KugouUsbStorage.Quality.fromId(call.argument("quality")));
+                            break;
+                        case "existsOnUsb":
+                            Uri tree = downloadTree(call.argument("destination"));
+                            if (!KugouUsbStorage.isWritable(getContentResolver(), tree)) {
+                                throw new IOException("Download directory is unavailable");
+                            }
+                            response = KugouUsbStorage.findTrack(getContentResolver(), tree,
+                                    call.argument("hash"), KugouUsbStorage.Quality.fromId(call.argument("quality"))) != null;
+                            break;
+                        case "writeToUsb":
+                            String title = call.argument("title");
+                            String artist = call.argument("artist");
+                            String name = artist == null || artist.isEmpty() ? title : artist + " - " + title;
+                            KugouUsbStorage.save(this, downloadTree(call.argument("destination")),
+                                    call.argument("hash"), KugouUsbStorage.Quality.fromId(call.argument("quality")),
+                                    name, call.argument("path"));
+                            response = null;
+                            break;
+                        default:
+                            runOnUiThread(result::notImplemented);
+                            return;
+                    }
+                    runOnUiThread(() -> result.success(response));
+                } catch (Exception error) {
+                    boolean usb = "writeToUsb".equals(call.method) || "existsOnUsb".equals(call.method);
+                    boolean audio = "audioDuration".equals(call.method);
+                    String message = usb ? "无法写入 U 盘，请检查连接、可用空间和目录权限。"
+                            : audio ? "音频不完整，或格式、码率与所选音质不符。"
+                            : "无法准备酷狗下载，请重试。";
+                    String code = usb ? "usb_write" : audio ? "invalid_audio" : "kugou_download";
+                    runOnUiThread(() -> result.error(code, message, null));
+                }
+            });
+        });
+    }
+
+    private Uri downloadTree(String destination) throws IOException {
+        if (destination == null || !destination.equals(prefs.getString(DOWNLOAD_TREE, ""))) {
+            throw new IOException("Download directory has not been approved");
+        }
+        return Uri.parse(destination);
+    }
+
+    private void resolveDownloadDestination(MethodChannel.Result result) {
+        String destination = prefs.getString(DOWNLOAD_TREE, "");
+        boolean writable = !destination.isEmpty()
+                && KugouUsbStorage.isWritable(getContentResolver(), Uri.parse(destination));
+        runOnUiThread(() -> {
+            if (isDestroyed()) return;
+            if (writable) {
+                result.success(destination);
+                return;
+            }
+            if (pendingDownloadPicker != null) {
+                result.error("usb_picker", "请完成当前的 U 盘目录选择。", null);
+                return;
+            }
+            pendingDownloadPicker = result;
+            try {
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                String libraryTree = prefs.getString("tree", "");
+                if (!libraryTree.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(libraryTree));
+                }
+                startActivityForResult(picker, PICK_DOWNLOAD_USB);
+            } catch (ActivityNotFoundException error) {
+                pendingDownloadPicker = null;
+                result.error("usb_picker", "车机缺少系统文件选择器。", null);
+            }
+        });
+    }
+
     private void pickDirectory() {
         try {
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -398,34 +575,71 @@ public class PlayerActivity extends FlutterActivity {
     private void requestLyrics(String id, int request) {
         Uri uri = lyricSources.get(id);
         if (uri == null) return;
-        int ticket = generation;
-        scanner.execute(() -> {
-            if (ticket != generation) return;
+        artwork.execute(() -> {
             try {
                 String text = readLyrics(uri);
-                if (ticket == generation) event("lyrics", new JSONObject()
+                event("lyrics", new JSONObject()
                         .put("id", id).put("request", request).put("text", text));
             } catch (IOException | SecurityException | JSONException ignored) {}
         });
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_LIBRARY || result != RESULT_OK || data == null) return;
-        Uri tree = data.getData();
-        if (tree == null) return;
-        int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        try {
-            getContentResolver().takePersistableUriPermission(tree, flags);
-        } catch (SecurityException ignored) {}
-        scan(tree.toString());
+        if (request == LxSourceRuntime.PICK_SCRIPT && lxSource != null) {
+            lxSource.pickerResult(result, data);
+            return;
+        }
+        if (request != PICK_LIBRARY && request != PICK_DOWNLOAD_USB) return;
+        Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
+        if (tree != null) {
+            int requested = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            if (request == PICK_DOWNLOAD_USB) requested |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            int flags = data.getFlags() & requested;
+            try {
+                getContentResolver().takePersistableUriPermission(tree, flags);
+            } catch (SecurityException ignored) {}
+        }
+        if (request == PICK_LIBRARY) {
+            if (tree != null) scan(tree.toString());
+            return;
+        }
+        MethodChannel.Result picker = pendingDownloadPicker;
+        pendingDownloadPicker = null;
+        if (picker == null) return;
+        if (tree == null) {
+            picker.success(null);
+            return;
+        }
+        downloads.execute(() -> {
+            boolean writable = KugouUsbStorage.isWritable(getContentResolver(), tree);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (writable) {
+                    prefs.edit().putString(DOWNLOAD_TREE, tree.toString()).apply();
+                    picker.success(tree.toString());
+                } else {
+                    picker.error("usb_write", "所选目录无法写入，请选择 U 盘上的可写文件夹。", null);
+                }
+            });
+        });
     }
     private void open(String id,int position,boolean play) {
         releasePlayer(); current=id; wantsPlay=play; pendingPosition=position;
         updateMediaState();
         // Restoring a paused track needs no decoder or output device yet.
         if (!play) return;
+        if (!storageAvailable) {
+            wantsPlay = false;
+            updateMediaState();
+            event("failure", "请重新连接 U 盘后播放。");
+            return;
+        }
         try {
             MediaPlayer p=new MediaPlayer(); player=p;
+            p.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
             if(id.matches("demo[0-2]")) {
                 try(AssetFileDescriptor fd=getAssets().openFd(id+".wav")) {p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());}
             } else {
@@ -461,10 +675,12 @@ public class PlayerActivity extends FlutterActivity {
         releasePlayer();
         updateMediaState();
         event("failure","无法播放此文件，请检查 U 盘连接或选择其他曲目。");
+        checkStorage(false);
     }
 
     private void resumeAudio() {
-        if (current.isEmpty() || wantsPlay) return;
+        if (current.isEmpty() || wantsPlay || !storageAvailable) return;
+        resumeAfterFocus = false;
         if (player == null) {
             open(current, pendingPosition, true);
             return;
@@ -489,6 +705,11 @@ public class PlayerActivity extends FlutterActivity {
     }
 
     private void pauseAudio() {
+        resumeAfterFocus = false;
+        pauseForFocus();
+    }
+
+    private void pauseForFocus() {
         wantsPlay = false;
         if (prepared && player != null && player.isPlaying()) {
             player.pause();
@@ -497,12 +718,49 @@ public class PlayerActivity extends FlutterActivity {
         updateMediaState();
     }
 
+    private void audioFocusChanged(int change) {
+        if (player == null || !prepared) return;
+        switch (change) {
+            case AudioManager.AUDIOFOCUS_LOSS:
+                pauseAudio();
+                setDucked(false);
+                audio.abandonAudioFocus(focus);
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                if (wantsPlay || player.isPlaying()) resumeAfterFocus = true;
+                pauseForFocus();
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                if (player.isPlaying()) setDucked(true);
+                break;
+            case AudioManager.AUDIOFOCUS_GAIN:
+                setDucked(false);
+                if (resumeAfterFocus && storageAvailable) {
+                    resumeAfterFocus = false;
+                    wantsPlay = true;
+                    player.start();
+                    updateMediaState();
+                    reportTime();
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void setDucked(boolean enabled) {
+        if (ducked == enabled) return;
+        ducked = enabled;
+        float volume = enabled ? 0.25f : 1f;
+        if (player != null) player.setVolume(volume, volume);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent key) {
         return handleMediaKey(key) || super.dispatchKeyEvent(key);
     }
 
     private boolean handleMediaKey(KeyEvent key) {
-        if (key == null || current.isEmpty()) return false;
+        if (key == null || current.isEmpty() || !storageAvailable) return false;
         Runnable action;
         switch (key.getKeyCode()) {
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS: action = () -> event("mediaStep", -1); break;
@@ -541,6 +799,10 @@ public class PlayerActivity extends FlutterActivity {
                     @Override public void onPause() { pauseAudio(); }
                     @Override public void onSkipToPrevious() { event("mediaStep", -1); }
                     @Override public void onSkipToNext() { event("mediaStep", 1); }
+                    @Override public void onPlayFromSearch(String query, Bundle extras) {
+                        if (query == null || query.trim().isEmpty()) resumeAudio();
+                        else event("mediaPlaySearch", query);
+                    }
                     @Override public void onFastForward() { event("mediaSeekBy", 10000); }
                     @Override public void onRewind() { event("mediaSeekBy", -10000); }
                     @Override public void onSeekTo(long position) {
@@ -590,6 +852,7 @@ public class PlayerActivity extends FlutterActivity {
                 : PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                 | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SEEK_TO
+                | PlaybackState.ACTION_PLAY_FROM_SEARCH
                 | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND;
         mediaSession.setPlaybackState(new PlaybackState.Builder()
                 .setActions(actions)
@@ -600,6 +863,8 @@ public class PlayerActivity extends FlutterActivity {
     private void releasePlayer() {
         prepared = false;
         wantsPlay = false;
+        resumeAfterFocus = false;
+        ducked = false;
         if (player != null) {
             player.release();
             player = null;
@@ -624,10 +889,15 @@ public class PlayerActivity extends FlutterActivity {
     };
 
     @Override protected void onDestroy() {
-        generation++;
+        cancelScan(false);
+        if (receiverRegistered) unregisterReceiver(mediaChanges);
         clock.removeCallbacksAndMessages(null);
         finishResumeMigration();
+        if (lxSource != null) lxSource.close();
+        if (downloadChannel != null) downloadChannel.setMethodCallHandler(null);
+        downloads.shutdownNow();
         scanner.shutdownNow();
+        storageProbe.shutdownNow();
         artwork.shutdownNow();
         releasePlayer();
         if (mediaSession != null) mediaSession.release();

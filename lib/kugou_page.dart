@@ -1,0 +1,902 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'kugou_playlist.dart';
+import 'relief_theme.dart';
+
+String _errorMessage(Object error) => switch (error) {
+  KugouException(:final message) => message,
+  TimeoutException() || IOException() => '连接酷狗失败，请检查网络后重试。',
+  PlatformException(:final message?) => message,
+  FormatException() => '酷狗返回的数据无法读取，请重试。',
+  _ => '操作失败，请重试。',
+};
+
+class _KugouFrame extends StatelessWidget {
+  const _KugouFrame({
+    required this.title,
+    required this.child,
+    this.actions = const [],
+  });
+
+  final String title;
+  final Widget child;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: DecoratedBox(
+      decoration: windowBackdrop,
+      child: SafeArea(
+        child: DeckPage(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const BackButton(),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 31,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  ...actions,
+                ],
+              ),
+              const SizedBox(height: 14),
+              Expanded(child: child),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class KugouPage extends StatefulWidget {
+  const KugouPage({super.key, this.createApi = KugouPlaylistApi.new});
+
+  final KugouPlaylistApi Function() createApi;
+
+  @override
+  State<KugouPage> createState() => _KugouPageState();
+}
+
+class _KugouPageState extends State<KugouPage> {
+  static const _store = MethodChannel('diplayer/kugou-session');
+  static const _pollInterval = Duration(seconds: 2);
+  static const _qrLifetime = Duration(minutes: 5);
+
+  late final _api = widget.createApi();
+  Timer? _pollTimer;
+  int _attempt = 0;
+  KugouSession? _session;
+  Uint8List? _qr;
+  bool _busy = true, _restoreFailed = false, _awaitingConfirmation = false;
+  String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restore());
+  }
+
+  Future<void> _restore() async {
+    try {
+      final record = await _store.invokeMethod<String>('read');
+      if (record == null || !mounted) return;
+      final data = jsonDecode(record);
+      if (data is! Map<String, dynamic>) throw const FormatException();
+      final session = KugouSession.fromJson(data);
+      setState(() => _session = session);
+    } on Exception {
+      if (mounted) {
+        setState(() {
+          _restoreFailed = true;
+          _message = '无法读取本机登录凭证，请清除后重新扫码。';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _login() async {
+    _pollTimer?.cancel();
+    final attempt = ++_attempt;
+    setState(() {
+      _busy = true;
+      _qr = null;
+      _message = '正在获取登录二维码…';
+      _awaitingConfirmation = false;
+    });
+    try {
+      final qr = await _api.createQr();
+      if (!mounted || attempt != _attempt) return;
+      setState(() {
+        _qr = qr.image;
+        _busy = false;
+      });
+      _schedulePoll(qr.key, attempt, Stopwatch()..start());
+    } on Exception catch (error) {
+      if (mounted && attempt == _attempt) _finishQr(_errorMessage(error));
+    }
+  }
+
+  void _schedulePoll(String key, int attempt, Stopwatch elapsed) {
+    _pollTimer = Timer(_pollInterval, () {
+      if (elapsed.elapsed >= _qrLifetime) {
+        _finishQr('二维码已过期，请重新获取。');
+      } else {
+        unawaited(_poll(key, attempt, elapsed));
+      }
+    });
+  }
+
+  Future<void> _poll(String key, int attempt, Stopwatch elapsed) async {
+    try {
+      final result = await _api.checkQr(key);
+      if (!mounted || attempt != _attempt) return;
+      switch (result.status) {
+        case KugouQrStatus.expired:
+          _finishQr('二维码已过期，请重新获取。');
+        case KugouQrStatus.waiting:
+          _schedulePoll(key, attempt, elapsed);
+        case KugouQrStatus.confirm:
+          if (!_awaitingConfirmation) {
+            setState(() => _awaitingConfirmation = true);
+          }
+          _schedulePoll(key, attempt, elapsed);
+        case KugouQrStatus.signedIn:
+          final session = result.session;
+          if (session == null) throw const FormatException();
+          _finishQr('正在保存登录…', busy: true);
+          String? message;
+          try {
+            await _store.invokeMethod<void>(
+              'write',
+              jsonEncode(session.toJson()),
+            );
+          } on Exception {
+            message = '本机无法保存登录，下次打开时需要重新扫码。';
+          }
+          if (!mounted || attempt != _attempt) return;
+          setState(() {
+            _session = session;
+            _message = message;
+            _busy = false;
+          });
+      }
+    } on Exception catch (error) {
+      if (mounted && attempt == _attempt) _finishQr(_errorMessage(error));
+    }
+  }
+
+  void _finishQr(String message, {bool busy = false}) {
+    setState(() {
+      _qr = null;
+      _awaitingConfirmation = false;
+      _message = message;
+      _busy = busy;
+    });
+  }
+
+  Future<void> _signOut() async {
+    setState(() => _busy = true);
+    try {
+      await _store.invokeMethod<void>('clear');
+      if (mounted) {
+        setState(() {
+          _session = null;
+          _message = null;
+          _restoreFailed = false;
+        });
+      }
+    } on Exception {
+      if (mounted) setState(() => _message = '未能清除本机登录，请重试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _openPlaylist(KugouSession session, KugouPlaylist playlist) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _KugouPlaylistDetail(
+          api: _api,
+          session: session,
+          playlist: playlist,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _api.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = _session;
+    final title = session == null || session.nickname.isEmpty
+        ? '我的酷狗歌单'
+        : '${session.nickname}的酷狗歌单';
+    return _KugouFrame(
+      title: title,
+      actions: [
+        if (session != null)
+          OutlinedButton(
+            onPressed: _busy ? null : _signOut,
+            child: const Text('退出登录'),
+          ),
+      ],
+      child: session == null
+          ? _loginContent()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_message case final message?)
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(message, style: const TextStyle(color: muted)),
+                  ),
+                Expanded(
+                  child: ReliefPanel(
+                    child: _PagedList<KugouPlaylist>(
+                      fetch: (page) => _api.playlists(session, page),
+                      empty: '这个账号暂无歌单。',
+                      tile: (playlist) => ListTile(
+                        minTileHeight: 64,
+                        leading: const Icon(
+                          Icons.queue_music_rounded,
+                          color: accentInk,
+                        ),
+                        title: Text(
+                          playlist.name,
+                          style: const TextStyle(fontSize: 19),
+                        ),
+                        subtitle: playlist.count == null
+                            ? null
+                            : Text('${playlist.count} 首'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _busy
+                            ? null
+                            : () => _openPlaylist(session, playlist),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _loginContent() {
+    final qr = _qr;
+    final message = qr == null
+        ? _message ?? (_busy ? '正在读取登录状态…' : '使用酷狗音乐概念版扫码，同步查看账号歌单。')
+        : _awaitingConfirmation
+        ? '已扫码，请在手机上确认登录。'
+        : '请用手机酷狗音乐概念版扫码。';
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 510),
+          child: ReliefPanel(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  qr == null
+                      ? Icons.qr_code_scanner_rounded
+                      : Icons.phone_iphone_rounded,
+                  size: 32,
+                  color: accentInk,
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  '连接酷狗账号',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 25,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (qr != null)
+                  Container(
+                    margin: const EdgeInsets.only(top: 14),
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(8),
+                    child: Image.memory(
+                      qr,
+                      width: 180,
+                      height: 180,
+                      filterQuality: FilterQuality.none,
+                      semanticLabel: '酷狗概念版登录二维码',
+                      errorBuilder: (context, error, stackTrace) =>
+                          const Text('二维码无法显示，请重新获取。'),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: muted, fontSize: 17),
+                    ),
+                  ),
+                ),
+                if (_busy)
+                  const CircularProgressIndicator()
+                else if (_restoreFailed)
+                  OutlinedButton(
+                    onPressed: _signOut,
+                    child: const Text('清除本机登录'),
+                  )
+                else
+                  FilledButton(
+                    onPressed: _login,
+                    child: Text(qr == null ? '扫码登录' : '重新获取二维码'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _KugouPlaylistDetail extends StatefulWidget {
+  const _KugouPlaylistDetail({
+    required this.api,
+    required this.session,
+    required this.playlist,
+  });
+
+  final KugouPlaylistApi api;
+  final KugouSession session;
+  final KugouPlaylist playlist;
+
+  @override
+  State<_KugouPlaylistDetail> createState() => _KugouPlaylistDetailState();
+}
+
+class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
+  final _status = <(String, KugouDownloadQuality), String>{};
+  final _failures =
+      <KugouDownloadQuality, Map<String, ({KugouSong song, String reason})>>{};
+  String? _destination;
+  KugouDownloadQuality _quality = KugouDownloadQuality.standard;
+  LxDownloadSource? _source;
+  bool _sourceBusy = true;
+  bool _busy = false, _batch = false, _stop = false;
+  String? _active, _message;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadSource());
+  }
+
+  Future<void> _loadSource({bool pick = false}) async {
+    if (pick) {
+      setState(() {
+        _sourceBusy = true;
+        _message = null;
+      });
+    }
+    try {
+      final source = await widget.api.downloadSource(pick: pick);
+      if (!mounted || source == null || source.qualities.isEmpty) return;
+      setState(() {
+        _source = source;
+        if (!source.qualities.contains(_quality))
+          _quality = source.qualities.first;
+        if (pick) _status.clear();
+      });
+    } on Exception catch (error) {
+      if (mounted) setState(() => _message = _errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _sourceBusy = false);
+    }
+  }
+
+  Future<KugouPageResult<KugouSong>> _fetch(int page) =>
+      widget.api.songs(widget.session, widget.playlist, page);
+
+  String get _target {
+    final destination = _destination;
+    if (destination == null) return 'U 盘 / 酷狗下载';
+    // Android tree URIs end in storage-id:directory; providers may use opaque IDs.
+    final segments = Uri.tryParse(destination)?.pathSegments ?? [];
+    final name = segments.isEmpty ? '' : segments.last;
+    final separator = name.indexOf(':');
+    if (separator < 0 || separator + 1 == name.length) return 'U 盘 / 酷狗下载';
+    return 'U 盘 / ${name.substring(separator + 1)} / 酷狗下载';
+  }
+
+  Future<void> _showFailures() async {
+    final failures = _failures[_quality]?.values.toList() ?? [];
+    final song = await showDialog<KugouSong>(
+      context: context,
+      builder: (context) => AlertDialog(
+        constraints: const BoxConstraints(minWidth: 440, maxWidth: 720),
+        title: Text('下载失败 · ${failures.length} 首'),
+        content: SizedBox(
+          width: 580,
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: failures.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final failure = failures[index];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(failure.song.title),
+                subtitle: Text(failure.reason),
+                trailing: failure.song.canDownload
+                    ? OutlinedButton(
+                        onPressed: () => Navigator.pop(context, failure.song),
+                        child: const Text('重试'),
+                      )
+                    : null,
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && song != null) await _download(single: song);
+  }
+
+  Future<void> _confirmBatch() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('下载整张歌单？'),
+        constraints: const BoxConstraints(minWidth: 380, maxWidth: 560),
+        content: Text(
+          '音质　${_quality.label}\n目标　$_target'
+          '${_destination == null ? '\n首次下载时会打开系统目录选择器。' : ''}',
+          style: const TextStyle(fontSize: 17, height: 1.55),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('开始下载'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) await _download();
+  }
+
+  Future<void> _download({KugouSong? single}) async {
+    if (_busy || _sourceBusy || _source == null) return;
+    final quality = _quality;
+    setState(() {
+      _busy = true;
+      _batch = single == null;
+      _stop = false;
+      _message = '正在准备下载…';
+    });
+    String? destination;
+    final failures = _failures.putIfAbsent(quality, () => {});
+    var page = 1;
+    var saved = 0, existing = 0, failed = 0;
+    final seen = <String>{};
+    String? error;
+    try {
+      final source = await widget.api.downloadSource();
+      if (source == null || !source.qualities.contains(quality)) {
+        throw const KugouException('请导入支持所选音质的洛雪音源。');
+      }
+      if (_stop || !mounted) return;
+      var tracks = single == null
+          ? await _fetch(page)
+          : (items: [single], hasMore: false);
+      if (_stop || !mounted) return;
+      if (tracks.items.isEmpty) {
+        error = '这份歌单暂无曲目。';
+        return;
+      }
+      destination = await widget.api.downloadDestination();
+      if (destination == null || !mounted || _stop) return;
+      setState(() => _destination = destination);
+      if (single == null) failures.clear();
+      while (mounted && !_stop) {
+        for (final song in tracks.items) {
+          if (!mounted || _stop) break;
+          final key = song.hash.toLowerCase();
+          if (song.canDownload && !seen.add(key)) continue;
+          final statusKey = (key, quality);
+          final failureKey = song.canDownload
+              ? key
+              : '${song.title}\n${song.artist}\n${song.albumId}';
+          setState(() {
+            _active = key;
+            _message =
+                '${quality.label} · 已处理 ${saved + existing + failed} 首 · 正在下载 ${song.title}';
+          });
+          try {
+            final result = await widget.api.download(
+              song,
+              destination,
+              quality: quality,
+            );
+            failures.remove(failureKey);
+            switch (result) {
+              case KugouDownloadResult.saved:
+                saved++;
+                _status[statusKey] = '${quality.label} 已下载';
+              case KugouDownloadResult.alreadySaved:
+                existing++;
+                _status[statusKey] = 'U 盘已有 ${quality.label} 版本';
+            }
+          } on Exception catch (failure) {
+            failed++;
+            final reason = _errorMessage(failure);
+            failures[failureKey] = (song: song, reason: reason);
+            if (song.canDownload) _status[statusKey] = reason;
+            if (single != null ||
+                failure is IOException ||
+                failure is TimeoutException ||
+                failure is FormatException ||
+                failure is PlatformException &&
+                    failure.code != 'invalid_audio' &&
+                    failure.code != 'lx_source') {
+              rethrow;
+            }
+          }
+          if (mounted) setState(() => _active = null);
+        }
+        if (!tracks.hasMore || _stop || !mounted) break;
+        tracks = await _fetch(++page);
+      }
+    } on Exception catch (failure) {
+      error = _errorMessage(failure);
+    } finally {
+      if (saved + existing > 0 && destination != null) {
+        try {
+          await widget.api.refreshDownloads(destination);
+        } on Exception {
+          error ??= '歌曲已保存，请手动刷新本地曲库。';
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _active = null;
+          _busy = false;
+          final summary = '已保存 $saved 首 · 已存在 $existing 首 · 失败 $failed 首';
+          if (error != null) {
+            _message = _batch && saved + existing + failed > 0
+                ? '$summary · $error'
+                : error;
+          } else if (_stop) {
+            _message = '已停止下载 · $summary';
+          } else if (destination == null) {
+            _message = null;
+          } else if (_batch) {
+            _message = summary;
+          } else {
+            _message = saved > 0
+                ? '已保存到 U 盘的「酷狗下载」文件夹。'
+                : 'U 盘已有此歌曲的 ${quality.label} 版本。';
+          }
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasFailures = _failures[_quality]?.isNotEmpty ?? false;
+    final canDownload = !_busy && !_sourceBusy && _source != null;
+    return PopScope(
+      canPop: !_busy && !_sourceBusy,
+      child: _KugouFrame(
+        title: widget.playlist.name,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ReliefPanel(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        _sourceBusy
+                            ? '正在准备洛雪音源…'
+                            : _source?.name ?? '当前没有可用的洛雪音源。',
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      OutlinedButton(
+                        onPressed: _busy || _sourceBusy
+                            ? null
+                            : () => _loadSource(pick: true),
+                        child: Text(_source == null ? '导入音源' : '更换音源'),
+                      ),
+                      PopupMenuButton<KugouDownloadQuality>(
+                        tooltip: '下载音质',
+                        enabled: canDownload,
+                        initialValue: _quality,
+                        onSelected: (quality) =>
+                            setState(() => _quality = quality),
+                        itemBuilder: (_) => [
+                          for (final quality
+                              in _source?.qualities ?? <KugouDownloadQuality>[])
+                            PopupMenuItem(
+                              value: quality,
+                              child: Text(quality.label),
+                            ),
+                        ],
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: line),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _quality.label,
+                                style: const TextStyle(color: ink),
+                              ),
+                              const Icon(Icons.arrow_drop_down),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (_busy)
+                        OutlinedButton(
+                          onPressed: _batch && !_stop
+                              ? () => setState(() => _stop = true)
+                              : null,
+                          child: Text(
+                            _stop
+                                ? '正在停止…'
+                                : _batch
+                                ? '停止批量下载'
+                                : '正在下载…',
+                          ),
+                        )
+                      else
+                        FilledButton.icon(
+                          onPressed: canDownload ? _confirmBatch : null,
+                          icon: const Icon(Icons.download_for_offline_outlined),
+                          label: const Text('下载歌单'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '保存到 $_target',
+                    style: const TextStyle(color: muted, fontSize: 15),
+                  ),
+                  if (_busy) ...[
+                    const SizedBox(height: 10),
+                    const LinearProgressIndicator(),
+                  ],
+                  if (_message != null || hasFailures)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _message ?? '',
+                                style: const TextStyle(
+                                  color: ink,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (hasFailures && !_busy)
+                            TextButton(
+                              onPressed: _showFailures,
+                              child: const Text('查看失败曲目'),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: ReliefPanel(
+                child: _PagedList<KugouSong>(
+                  fetch: _fetch,
+                  empty: '这份歌单暂无曲目。',
+                  tile: (song) {
+                    final key = song.hash.toLowerCase();
+                    final status = song.canDownload
+                        ? _status[(key, _quality)]
+                        : '曲目缺少音频 ID';
+                    return ListTile(
+                      minTileHeight: 64,
+                      leading: const Icon(
+                        Icons.music_note_outlined,
+                        color: accentInk,
+                      ),
+                      title: Text(
+                        song.title,
+                        style: const TextStyle(fontSize: 19),
+                      ),
+                      subtitle: Text(
+                        [
+                          if (song.artist.isNotEmpty) song.artist,
+                          ?status,
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: _active == key && song.canDownload
+                          ? const SizedBox.square(
+                              dimension: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : IconButton(
+                              onPressed: canDownload && song.canDownload
+                                  ? () => _download(single: song)
+                                  : null,
+                              tooltip: '下载到 U 盘',
+                              icon: const Icon(Icons.download_outlined),
+                            ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PagedList<T> extends StatefulWidget {
+  const _PagedList({
+    required this.fetch,
+    required this.tile,
+    required this.empty,
+  });
+
+  final Future<KugouPageResult<T>> Function(int page) fetch;
+  final Widget Function(T item) tile;
+  final String empty;
+
+  @override
+  State<_PagedList<T>> createState() => _PagedListState<T>();
+}
+
+class _PagedListState<T> extends State<_PagedList<T>> {
+  final _items = <T>[];
+  int _page = 0;
+  bool _busy = false, _hasMore = false, _retryRefresh = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load(refresh: true));
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    if (_busy) return;
+    final page = refresh ? 1 : _page + 1;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.fetch(page);
+      if (!mounted) return;
+      setState(() {
+        if (refresh) _items.clear();
+        _items.addAll(result.items);
+        _page = page;
+        _hasMore = result.hasMore;
+      });
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() {
+          _retryRefresh = refresh;
+          _error = _errorMessage(error);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: () => _load(refresh: true),
+    child: ListView.separated(
+      separatorBuilder: (_, _) =>
+          const Divider(height: 1, indent: 14, endIndent: 14),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      itemCount: _items.length + 1,
+      itemBuilder: (context, index) {
+        if (index < _items.length) return widget.tile(_items[index]);
+        if (_busy) {
+          return const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final error = _error;
+        if (error == null && !_hasMore && _items.isNotEmpty) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (error != null) Text(error, textAlign: TextAlign.center),
+              if (error == null && _items.isEmpty) Text(widget.empty),
+              TextButton(
+                onPressed: () =>
+                    _load(refresh: error == null ? !_hasMore : _retryRefresh),
+                child: Text(
+                  error != null
+                      ? '重试'
+                      : _hasMore
+                      ? '加载更多'
+                      : '刷新',
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}

@@ -20,7 +20,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(Player.channel, null));
 
     await tester.pumpWidget(const DiPlayer());
-    await tester.pumpAndSettle();
+    await tester.pump();
 
     final homeTab = tester.getRect(find.widgetWithText(TextButton, '首页'));
     expect(homeTab.top, inInclusiveRange(32, 37));
@@ -36,13 +36,16 @@ void main() {
     expect(lyrics.map((line) => line.text), ['第一句', '第二句', '第一句']);
   });
 
-  for (final reduced in [false, true]) {
+  for (final (size, reduced) in [
+    (const Size(640, 360), true),
+    (const Size(800, 420), false),
+    (const Size(1280, 720), false),
+  ]) {
+    final wide = size.width >= 900;
     testWidgets(
-      'Restores the queue and closes it by touch and back, reduced=$reduced',
+      'Restores the queue and closes it by touch and back at $size, reduced=$reduced',
       (tester) async {
-        tester.view.physicalSize = reduced
-            ? const Size(640, 360)
-            : const Size(800, 420);
+        tester.view.physicalSize = size;
         tester.view.padding = const FakeViewPadding(top: 22, bottom: 28);
         tester.view.devicePixelRatio = 1;
         tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
@@ -60,6 +63,7 @@ void main() {
               'id': 'b',
               'pos': 6230,
               'order': ['b', 'a'],
+              'repeat': 'all',
             });
           }
           return null;
@@ -80,7 +84,7 @@ void main() {
         }
 
         await tester.pumpWidget(const DiPlayer());
-        await tester.pumpAndSettle();
+        await tester.pump();
         await emit(
           'library',
           jsonEncode({
@@ -90,15 +94,29 @@ void main() {
               {
                 'id': 'a',
                 'title': '曲目 A',
-                'artist': '歌手',
+                'artist': 'A 歌手',
                 'folder': '文件夹 A',
                 'ms': 24000,
               },
               {
                 'id': 'b',
                 'title': '曲目 B',
-                'artist': '歌手',
+                'artist': 'A 歌手',
                 'folder': '文件夹 A',
+                'ms': 24000,
+              },
+              {
+                'id': 'c',
+                'title': '曲目 C',
+                'artist': 'A 歌手',
+                'folder': '文件夹 B',
+                'ms': 24000,
+              },
+              {
+                'id': 'd',
+                'title': '曲目 D',
+                'artist': '',
+                'folder': '文件夹 B',
                 'ms': 24000,
               },
             ],
@@ -110,7 +128,7 @@ void main() {
           'position': 6230,
           'play': false,
           'title': '曲目 B',
-          'artist': '歌手',
+          'artist': 'A 歌手',
           'duration': 24000,
         });
         if (reduced) {
@@ -121,6 +139,24 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('文件夹 A').hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
+        }
+
+        if (wide) {
+          await tester.tap(find.text('文件夹 A').hitTestable());
+          await tester.pumpAndSettle();
+          final play = find.byTooltip('播放');
+          expect(tester.getCenter(play).dx, lessThan(size.width / 3));
+          final song = find.byKey(const ValueKey('a')).hitTestable();
+          final folderPosition = tester.getTopLeft(song);
+
+          await tester.tap(find.text('播放队列'));
+          await tester.pumpAndSettle();
+          final close = find.byTooltip('关闭播放队列');
+          expect(tester.getCenter(close).dx, greaterThan(size.width / 3));
+          expect(play.hitTestable(), findsOneWidget);
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(tester.getTopLeft(song), folderPosition);
         }
 
         await tester.tap(find.text('正在播放'));
@@ -153,7 +189,7 @@ void main() {
           'position': 0,
           'play': true,
           'title': '曲目 A',
-          'artist': '歌手',
+          'artist': 'A 歌手',
           'duration': 24000,
         });
         await emit('mediaStep', -1);
@@ -169,6 +205,36 @@ void main() {
           calls.lastWhere((call) => call.method == 'seek').arguments,
           24000,
         );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        if (wide) {
+          await tester.binding.handlePopRoute();
+        } else if (!reduced) {
+          await tester.tap(find.text('查看全部').hitTestable());
+        }
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, '歌手').hitTestable());
+        await tester.pumpAndSettle();
+        expect(find.text('未知歌手'), findsOneWidget);
+        await tester.tap(
+          find
+              .descendant(
+                of: find.byType(ListTile),
+                matching: find.text('A 歌手'),
+              )
+              .hitTestable(),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('3 首歌曲').hitTestable(), findsOneWidget);
+        expect(find.byKey(const ValueKey('d')).hitTestable(), findsNothing);
+        await tester.tap(find.text('全部播放').hitTestable());
+        await tester.pumpAndSettle();
+        final artistSave = calls.lastWhere((call) => call.method == 'save');
+        expect(jsonDecode(artistSave.arguments as String)['order'], [
+          'a',
+          'b',
+          'c',
+        ]);
         expect(tester.takeException(), isNull);
       },
     );

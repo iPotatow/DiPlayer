@@ -8,7 +8,7 @@ abstract final class DeckIcons {
   static const playCircle = PhosphorIconsRegular.playCircle;
   static const usb = PhosphorIconsRegular.usb;
   static const folder = PhosphorIconsRegular.folder;
-  static const music = PhosphorIconsRegular.musicNotes;
+  static const artist = PhosphorIconsRegular.user;
   static const queue = PhosphorIconsRegular.queue;
   static const chevron = PhosphorIconsRegular.caretRight;
   static const back = PhosphorIconsRegular.caretLeft;
