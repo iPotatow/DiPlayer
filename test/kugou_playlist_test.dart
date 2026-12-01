@@ -12,8 +12,10 @@ const _store = MethodChannel('diplayer/kugou-session');
 const _session = KugouSession('42', 'test-token', '车主');
 
 void main() {
-  testWidgets('Opens My Kugou Playlists without a USB library', (tester) async {
-    tester.view.physicalSize = const Size(1280, 720);
+  testWidgets('Keeps the 1080p dashboard around My Kugou Playlists', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     tester.view.padding = const FakeViewPadding(top: 22, bottom: 28);
     addTearDown(tester.view.reset);
@@ -44,6 +46,40 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('扫码登录'), findsOneWidget);
+    expect(find.text('尚未播放'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '本地曲库'), findsOneWidget);
+    final kugouNavigator = tester.state<NavigatorState>(
+      find.descendant(of: find.byType(Deck), matching: find.byType(Navigator)),
+    );
+
+    await tester.tap(find.widgetWithText(TextButton, '首页'));
+    await tester.pumpAndSettle();
+    expect(find.text('扫码登录'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, '本地曲库'));
+    await tester.pumpAndSettle();
+    expect(find.text('扫码登录'), findsOneWidget);
+    expect(
+      tester.state<NavigatorState>(
+        find.descendant(
+          of: find.byType(Deck),
+          matching: find.byType(Navigator),
+        ),
+      ),
+      same(kugouNavigator),
+    );
+
+    await tester.tap(find.widgetWithText(TextButton, '本地曲库'));
+    await tester.pumpAndSettle();
+    expect(find.text('扫码登录'), findsNothing);
+    await tester.tap(find.text('我的酷狗歌单'));
+    await tester.pumpAndSettle();
+    expect(find.text('扫码登录'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('扫码登录'), findsNothing);
+    expect(find.text('我的酷狗歌单'), findsOneWidget);
+    expect(find.text('尚未播放'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -86,3 +86,49 @@ class ReliefPanel extends StatelessWidget {
     ),
   );
 }
+
+Widget heading(String text, {double size = 24}) => Text(
+  text,
+  maxLines: 1,
+  overflow: TextOverflow.ellipsis,
+  style: TextStyle(
+    color: ink,
+    fontSize: size,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -.6,
+  ),
+);
+
+Widget deckSectionHeading(String label, IconData icon) => Row(
+  children: [
+    Icon(icon, color: accentOutline, size: 29),
+    const SizedBox(width: 10),
+    Flexible(child: heading(label, size: 34)),
+  ],
+);
+
+Widget deckListDivider(BuildContext context, int index) =>
+    const Divider(height: 1, indent: 16, endIndent: 16);
+
+class DeckStatus extends StatelessWidget {
+  const DeckStatus({required this.message, this.action, super.key});
+
+  final String message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: muted, fontSize: 16),
+        ),
+        if (action case final button?) ...[const SizedBox(height: 8), button],
+      ],
+    ),
+  );
+}

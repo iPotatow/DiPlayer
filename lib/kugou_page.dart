@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'deck_icons.dart';
 import 'kugou_playlist.dart';
 import 'relief_theme.dart';
 
@@ -21,52 +22,61 @@ class _KugouFrame extends StatelessWidget {
     required this.title,
     required this.child,
     this.actions = const [],
+    this.embedded = false,
+    this.onClose,
+    this.canGoBack = true,
   });
 
   final String title;
   final Widget child;
   final List<Widget> actions;
+  final bool embedded, canGoBack;
+  final VoidCallback? onClose;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: DecoratedBox(
-      decoration: windowBackdrop,
-      child: SafeArea(
-        child: DeckPage(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const BackButton(),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ink,
-                        fontSize: 31,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  ...actions,
-                ],
-              ),
-              const SizedBox(height: 14),
-              Expanded(child: child),
-            ],
-          ),
+  Widget build(BuildContext context) {
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            if (embedded)
+              IconButton(
+                tooltip: '返回',
+                icon: const Icon(DeckIcons.back),
+                onPressed: canGoBack
+                    ? onClose ?? () => Navigator.maybePop(context)
+                    : null,
+              )
+            else
+              const BackButton(),
+            const SizedBox(width: 8),
+            Expanded(child: deckSectionHeading(title, DeckIcons.queue)),
+            ...actions,
+          ],
         ),
+        const SizedBox(height: 10),
+        Expanded(child: child),
+      ],
+    );
+    if (embedded) return content;
+    return Scaffold(
+      body: DecoratedBox(
+        decoration: windowBackdrop,
+        child: SafeArea(child: DeckPage(child: content)),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class KugouPage extends StatefulWidget {
-  const KugouPage({super.key, this.createApi = KugouPlaylistApi.new});
+  const KugouPage({
+    super.key,
+    this.createApi = KugouPlaylistApi.new,
+    this.onClose,
+  });
+
+  final VoidCallback? onClose;
 
   final KugouPlaylistApi Function() createApi;
 
@@ -218,6 +228,7 @@ class _KugouPageState extends State<KugouPage> {
           api: _api,
           session: session,
           playlist: playlist,
+          embedded: widget.onClose != null,
         ),
       ),
     );
@@ -238,6 +249,8 @@ class _KugouPageState extends State<KugouPage> {
         : '${session.nickname}的酷狗歌单';
     return _KugouFrame(
       title: title,
+      embedded: widget.onClose != null,
+      onClose: widget.onClose,
       actions: [
         if (session != null)
           OutlinedButton(
@@ -262,18 +275,12 @@ class _KugouPageState extends State<KugouPage> {
                       empty: '这个账号暂无歌单。',
                       tile: (playlist) => ListTile(
                         minTileHeight: 64,
-                        leading: const Icon(
-                          Icons.queue_music_rounded,
-                          color: accentInk,
-                        ),
-                        title: Text(
-                          playlist.name,
-                          style: const TextStyle(fontSize: 19),
-                        ),
+                        leading: const Icon(DeckIcons.queue, color: accentInk),
+                        title: heading(playlist.name, size: 19),
                         subtitle: playlist.count == null
                             ? null
                             : Text('${playlist.count} 首'),
-                        trailing: const Icon(Icons.chevron_right),
+                        trailing: const Icon(DeckIcons.chevron),
                         onTap: _busy
                             ? null
                             : () => _openPlaylist(session, playlist),
@@ -371,11 +378,13 @@ class _KugouPlaylistDetail extends StatefulWidget {
     required this.api,
     required this.session,
     required this.playlist,
+    required this.embedded,
   });
 
   final KugouPlaylistApi api;
   final KugouSession session;
   final KugouPlaylist playlist;
+  final bool embedded;
 
   @override
   State<_KugouPlaylistDetail> createState() => _KugouPlaylistDetailState();
@@ -626,6 +635,8 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       canPop: !_busy && !_sourceBusy,
       child: _KugouFrame(
         title: widget.playlist.name,
+        embedded: widget.embedded,
+        canGoBack: !_busy && !_sourceBusy,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -697,7 +708,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                             _stop
                                 ? '正在停止…'
                                 : _batch
-                                ? '停止批量下载'
+                                ? '当前曲目完成后停止'
                                 : '正在下载…',
                           ),
                         )
@@ -763,10 +774,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                         Icons.music_note_outlined,
                         color: accentInk,
                       ),
-                      title: Text(
-                        song.title,
-                        style: const TextStyle(fontSize: 19),
-                      ),
+                      title: heading(song.title, size: 19),
                       subtitle: Text(
                         [
                           if (song.artist.isNotEmpty) song.artist,
@@ -858,8 +866,7 @@ class _PagedListState<T> extends State<_PagedList<T>> {
   Widget build(BuildContext context) => RefreshIndicator(
     onRefresh: () => _load(refresh: true),
     child: ListView.separated(
-      separatorBuilder: (_, _) =>
-          const Divider(height: 1, indent: 14, endIndent: 14),
+      separatorBuilder: deckListDivider,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       itemCount: _items.length + 1,
@@ -875,26 +882,17 @@ class _PagedListState<T> extends State<_PagedList<T>> {
         if (error == null && !_hasMore && _items.isNotEmpty) {
           return const SizedBox.shrink();
         }
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (error != null) Text(error, textAlign: TextAlign.center),
-              if (error == null && _items.isEmpty) Text(widget.empty),
-              TextButton(
-                onPressed: () =>
-                    _load(refresh: error == null ? !_hasMore : _retryRefresh),
-                child: Text(
-                  error != null
-                      ? '重试'
-                      : _hasMore
-                      ? '加载更多'
-                      : '刷新',
-                ),
-              ),
-            ],
-          ),
+        if (error != null || _items.isEmpty && !_hasMore) {
+          return DeckStatus(
+            message: error ?? widget.empty,
+            action: TextButton(
+              onPressed: () => _load(refresh: error == null || _retryRefresh),
+              child: Text(error == null ? '刷新' : '重试'),
+            ),
+          );
+        }
+        return Center(
+          child: TextButton(onPressed: _load, child: const Text('加载更多')),
         );
       },
     ),

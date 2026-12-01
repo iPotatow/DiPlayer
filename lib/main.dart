@@ -112,6 +112,11 @@ class _DeckState extends State<Deck>
   String? selectedGroup;
   final searchInput = TextEditingController();
   final searchFocus = FocusNode();
+  final kugouNavigator = GlobalKey<NavigatorState>();
+  bool kugouOpen = false;
+  bool kugouVisible = false;
+  bool get showingKugou => kugouVisible && page == Page.library;
+
   bool queueOpen = false;
   double drawerDrag = 0;
   bool get reduced => MediaQuery.disableAnimationsOf(context);
@@ -181,6 +186,7 @@ class _DeckState extends State<Deck>
     setState(() {
       if (next == Page.playing && page != Page.playing) playbackOrigin = page;
       if (next == Page.search && page != Page.search) searchOrigin = page;
+      if (next == Page.library && page == Page.library) kugouVisible = false;
       page = next;
       if (tab != null) {
         libraryTab = tab;
@@ -210,9 +216,26 @@ class _DeckState extends State<Deck>
     }
   }
 
+  void openKugou() => setState(() {
+    kugouOpen = true;
+    kugouVisible = true;
+  });
+
+  void closeKugou() => setState(() {
+    kugouOpen = false;
+    kugouVisible = false;
+  });
+
+  Future<void> backFromKugou() async {
+    final handled = await kugouNavigator.currentState?.maybePop() ?? false;
+    if (mounted && showingKugou && !handled) closeKugou();
+  }
+
   void back() {
     if (queueOpen) {
       setQueue(false);
+    } else if (showingKugou) {
+      unawaited(backFromKugou());
     } else if (page == Page.search) {
       searchFocus.unfocus();
       navigate(searchOrigin);
@@ -259,7 +282,9 @@ class _DeckState extends State<Deck>
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, bounds) {
-              final wide = bounds.maxWidth >= 900 && bounds.maxHeight >= 420;
+              final wide =
+                  bounds.maxWidth >= 900 &&
+                  (bounds.maxHeight >= 420 || kugouOpen);
               if (wide) return wideDeck(current, bounds.maxWidth);
               final width = bounds.maxWidth <= 700
                   ? math.min(480.0, bounds.maxWidth)
@@ -376,26 +401,55 @@ class _DeckState extends State<Deck>
                         child: IgnorePointer(
                           ignoring: queueOpen,
                           child: DeckPage(
-                            child: KeyedSubtree(
-                              key: ValueKey(page),
-                              child: switch (page) {
-                                Page.home when player.tracks.isEmpty =>
-                                  player.loading
-                                      ? scanningLibrary()
-                                      : emptyLibrary(),
-                                Page.home when player.usingDemo => libraryState(
-                                  '示例曲库',
-                                  description: '连接 U 盘后，选择存放自己歌曲的文件夹。',
-                                  browseDemo: () => navigate(
-                                    Page.library,
-                                    tab: LibraryTab.folders,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (!showingKugou)
+                                  KeyedSubtree(
+                                    key: ValueKey(page),
+                                    child: switch (page) {
+                                      Page.home when player.tracks.isEmpty =>
+                                        player.loading
+                                            ? scanningLibrary()
+                                            : emptyLibrary(),
+                                      Page.home when player.usingDemo =>
+                                        libraryState(
+                                          '示例曲库',
+                                          description: '连接 U 盘后，选择存放自己歌曲的文件夹。',
+                                          browseDemo: () => navigate(
+                                            Page.library,
+                                            tab: LibraryTab.folders,
+                                          ),
+                                        ),
+                                      Page.home => home(panelWidth: panelWidth),
+                                      Page.library => library(
+                                        panelWidth: panelWidth,
+                                      ),
+                                      Page.search => searchPage(wide: true),
+                                      Page.playing => widePlaying(current),
+                                    },
                                   ),
-                                ),
-                                Page.home => home(panelWidth: panelWidth),
-                                Page.library => library(panelWidth: panelWidth),
-                                Page.search => searchPage(wide: true),
-                                Page.playing => widePlaying(current),
-                              },
+                                if (kugouOpen)
+                                  Offstage(
+                                    offstage: !showingKugou,
+                                    child: ExcludeFocus(
+                                      excluding: !showingKugou,
+                                      child: TickerMode(
+                                        enabled: showingKugou,
+                                        child: Navigator(
+                                          key: kugouNavigator,
+                                          requestFocus: false,
+                                          onGenerateRoute: (_) =>
+                                              MaterialPageRoute<void>(
+                                                builder: (_) => KugouPage(
+                                                  onClose: closeKugou,
+                                                ),
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
@@ -504,7 +558,7 @@ class _DeckState extends State<Deck>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        sectionHeading(hasLyrics ? '同步歌词' : '播放详情', DeckIcons.playCircle),
+        deckSectionHeading(hasLyrics ? '同步歌词' : '播放详情', DeckIcons.playCircle),
         const SizedBox(height: 16),
         Expanded(
           child: ReliefPanel(
@@ -724,7 +778,7 @@ class _DeckState extends State<Deck>
           : EdgeInsets.zero,
       children: [
         if (panelWidth != null) ...[
-          sectionHeading('曲库概览', DeckIcons.record),
+          deckSectionHeading('曲库概览', DeckIcons.record),
           const SizedBox(height: 16),
         ],
         if (player.loading && player.tracks.isNotEmpty || player.error != null)
@@ -790,14 +844,6 @@ class _DeckState extends State<Deck>
       ],
     );
   }
-
-  Widget sectionHeading(String label, IconData icon) => Row(
-    children: [
-      Icon(icon, color: accentOutline, size: 29),
-      const SizedBox(width: 10),
-      Flexible(child: heading(label, size: 34)),
-    ],
-  );
 
   Widget libraryState(
     String label, {
@@ -1050,22 +1096,17 @@ class _DeckState extends State<Deck>
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: !hasQuery || results.isEmpty
                     ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            hasQuery
-                                ? '没有找到符合条件的歌曲。试试歌名、歌手、专辑或拼音。'
-                                : '输入歌名、歌手、专辑或拼音来查找歌曲。',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: muted, fontSize: 16),
-                          ),
+                        child: DeckStatus(
+                          message: hasQuery
+                              ? '没有找到符合条件的歌曲。试试歌名、歌手、专辑或拼音。'
+                              : '输入歌名、歌手、专辑或拼音来查找歌曲。',
                         ),
                       )
                     : ListView.separated(
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         itemCount: results.length,
-                        separatorBuilder: trackDivider,
+                        separatorBuilder: deckListDivider,
                         itemBuilder: (_, i) => trackRow(
                           results[i],
                           () => playGroup(results, results[i]),
@@ -1084,7 +1125,7 @@ class _DeckState extends State<Deck>
     children: [
       Row(
         children: [
-          Expanded(child: sectionHeading('本地曲库', DeckIcons.playCircle)),
+          Expanded(child: deckSectionHeading('本地曲库', DeckIcons.playCircle)),
           if (showSource && player.source.isNotEmpty) ...[
             const Icon(DeckIcons.usb, color: muted, size: 20),
             const SizedBox(width: 8),
@@ -1240,11 +1281,13 @@ class _DeckState extends State<Deck>
                           leading: const Icon(Icons.queue_music_rounded),
                           title: const Text('我的酷狗歌单'),
                           trailing: const Icon(Icons.chevron_right),
-                          onTap: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => const KugouPage(),
-                            ),
-                          ),
+                          onTap: panelWidth == null
+                              ? () => Navigator.of(context).push<void>(
+                                  MaterialPageRoute(
+                                    builder: (_) => const KugouPage(),
+                                  ),
+                                )
+                              : openKugou,
                         ),
                       ],
                     )
@@ -1252,7 +1295,7 @@ class _DeckState extends State<Deck>
                   ? const Center(child: Text('这里暂时没有可播放的歌曲'))
                   : ListView.separated(
                       key: ValueKey(selection),
-                      separatorBuilder: trackDivider,
+                      separatorBuilder: deckListDivider,
                       itemCount: songs.length,
                       itemBuilder: (_, i) {
                         final song = songs[i];
@@ -1598,7 +1641,9 @@ class _DeckState extends State<Deck>
           else if (panelWidth == null && groupName == null) ...[
             Row(
               children: [
-                Flexible(child: sectionHeading('本地曲库', DeckIcons.playCircle)),
+                Flexible(
+                  child: deckSectionHeading('本地曲库', DeckIcons.playCircle),
+                ),
                 if (player.source.isNotEmpty) ...[
                   const SizedBox(width: 16),
                   const Icon(DeckIcons.usb, color: muted, size: 16),
@@ -1687,7 +1732,7 @@ class _DeckState extends State<Deck>
                 (_, _, true) => emptyLibrary(),
                 _ when libraryTab == LibraryTab.songs || groupName != null =>
                   ListView.separated(
-                    separatorBuilder: trackDivider,
+                    separatorBuilder: deckListDivider,
                     key: PageStorageKey((libraryTab, groupName)),
                     itemCount: group.length,
                     itemBuilder: (_, i) => trackRow(
@@ -1701,7 +1746,7 @@ class _DeckState extends State<Deck>
                   ),
                 _ => ListView.separated(
                   key: PageStorageKey(libraryTab),
-                  separatorBuilder: trackDivider,
+                  separatorBuilder: deckListDivider,
                   itemCount: entries.length,
                   itemBuilder: (_, i) {
                     final entry = entries[i];
@@ -2198,9 +2243,6 @@ class _DeckState extends State<Deck>
     icon: Icon(icon, size: size * .44),
   );
 
-  Widget trackDivider(BuildContext context, int index) =>
-      const Divider(height: 1, indent: 16, endIndent: 16);
-
   Widget trackRow(Track track, VoidCallback onTap, {Widget? trailing}) =>
       ListTile(
         key: ValueKey(track.id),
@@ -2281,18 +2323,6 @@ class _DeckState extends State<Deck>
 
 Widget title(String text) =>
     Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
-Widget heading(String text, {double size = 24}) => Text(
-  text,
-  maxLines: 1,
-  overflow: TextOverflow.ellipsis,
-  style: TextStyle(
-    color: ink,
-    fontSize: size,
-    fontWeight: FontWeight.w800,
-    letterSpacing: -.6,
-  ),
-);
-
 String formatTime(int ms) {
   final seconds = ms ~/ 1000;
   return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
