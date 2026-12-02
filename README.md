@@ -6,9 +6,9 @@
 
 ## 安装
 
-[下载 DiPlayer 1.7.4 ARM64 APK](dist/DiPlayer-1.7.4.apk) · 19.9 MB
+[下载 DiPlayer 1.7.7 ARM64 测试 APK](dist/DiPlayer-1.7.7-arm64-test-signed.apk) · 21.5 MB
 
-适用于支持 `arm64-v8a` 的 Android 6.0（API 23）及以上车机。与 1.6 至 1.7.3 使用相同的应用 ID 和签名，支持覆盖安装。
+适用于支持 `arm64-v8a` 的 Android 6.0（API 23）及以上车机。此包使用测试证书，无法覆盖使用原发布证书签名的版本。
 
 1. 安装并打开 DiPlayer，插入存有音乐的 U 盘。
 2. 点击「选择音乐目录」，在系统文件选择器中授权对应文件夹。

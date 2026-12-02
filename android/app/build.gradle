@@ -37,7 +37,6 @@ android {
             if (signingStore.isPresent()) signingConfig signingConfigs.release
         }
     }
-    androidResources { noCompress += ['wav'] }
     lint {
         // This APK is distributed directly to head units and retains the 1.6 target SDK.
         disable 'ExpiredTargetSdkVersion'

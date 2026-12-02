@@ -4,21 +4,27 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.UriPermission;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 final class KugouUsbStorage {
     static final String FOLDER = "酷狗下载";
+    private static final int MAX_LRC_BYTES = 256 * 1024;
+    private static final int MAX_COVER_BYTES = 4 * 1024 * 1024;
     private static final Pattern TRACK_SUFFIX = Pattern.compile(" \\[[a-fA-F0-9]{32}(?:-320)?\\]$");
 
     enum Quality {
@@ -107,8 +113,8 @@ final class KugouUsbStorage {
         return null;
     }
 
-    static void save(Context context, Uri tree, String hash, Quality quality, String name, String path)
-            throws IOException {
+    static void save(Context context, Uri tree, String hash, Quality quality, String name, String path,
+                     byte[] cover, String lyrics) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         if (!isWritable(resolver, tree)) throw new IOException("USB write access is unavailable");
         File source = stagedAudio(context, path, quality);
@@ -119,31 +125,123 @@ final class KugouUsbStorage {
         }
         if (folder == null) throw new IOException("Cannot create USB music folder");
 
+        File tagged = addCover(source, quality, cover);
+        File audio = tagged == null ? source : tagged;
+        String audioName = fileName(name, quality.suffix(hash));
+        Uri document;
+        try {
+            document = publish(resolver, folder, audioName, audio.length(), output -> {
+                try (FileInputStream input = new FileInputStream(audio)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        if (Thread.currentThread().isInterrupted()) {
+                            throw new IOException("USB write interrupted");
+                        }
+                        output.write(buffer, 0, count);
+                    }
+                }
+            });
+        } finally {
+            if (tagged != null) tagged.delete();
+        }
+        saveLyrics(resolver, tree, folder, document, lyrics);
+    }
+
+    private static File addCover(File audio, Quality quality, byte[] cover) {
+        if (cover == null || cover.length == 0 || cover.length > MAX_COVER_BYTES) return null;
+        File tagged = new File(audio.getParentFile(), "tagged." + quality.extension);
+        boolean complete = false;
+        try {
+            MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+            try {
+                metadata.setDataSource(audio.getPath());
+                if (metadata.getEmbeddedPicture() != null) return null;
+            } finally {
+                metadata.release();
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(cover, 0, cover.length, options);
+            if (options.outWidth <= 0 || options.outHeight <= 0
+                    || options.outWidth > 16000 || options.outHeight > 16000) return null;
+            options.inSampleSize = 1;
+            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1024) {
+                options.inSampleSize *= 2;
+            }
+            options.inJustDecodeBounds = false;
+            Bitmap bitmap = BitmapFactory.decodeByteArray(cover, 0, cover.length, options);
+            if (bitmap == null) return null;
+            try {
+                ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, jpeg)) return null;
+                AudioCover.write(audio, tagged, quality == Quality.LOSSLESS,
+                        jpeg.toByteArray(), bitmap.getWidth(), bitmap.getHeight());
+                complete = true;
+                return tagged;
+            } finally {
+                bitmap.recycle();
+            }
+        } catch (IOException | RuntimeException error) {
+            return null;
+        } finally {
+            if (!complete) tagged.delete();
+        }
+    }
+
+    private static void saveLyrics(ContentResolver resolver, Uri tree, Uri folder, Uri audio,
+                                   String lyrics) {
+        if (lyrics == null || lyrics.isEmpty() || lyrics.length() > MAX_LRC_BYTES) return;
+        byte[] bytes = lyrics.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_LRC_BYTES) return;
+        try {
+            String audioName;
+            try (Cursor cursor = resolver.query(audio, new String[]{Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                if (cursor == null || !cursor.moveToFirst()) return;
+                audioName = cursor.getString(0);
+            }
+            if (audioName == null || audioName.lastIndexOf('.') < 1) return;
+            String name = audioName.substring(0, audioName.lastIndexOf('.')) + ".lrc";
+            try (Cursor cursor = resolver.query(children(tree, folder),
+                    new String[]{Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                if (cursor == null) return;
+                while (cursor.moveToNext()) {
+                    if (name.equalsIgnoreCase(cursor.getString(0))) return;
+                }
+            }
+            publish(resolver, folder, name, bytes.length, output -> output.write(bytes));
+        } catch (IOException | RuntimeException ignored) {
+            // The completed audio remains playable if the optional sidecar cannot be written.
+        }
+    }
+
+    private interface DocumentWriter {
+        void write(OutputStream output) throws IOException;
+    }
+
+    private static Uri publish(ContentResolver resolver, Uri folder, String name, long size,
+                               DocumentWriter writer) throws IOException {
         Uri temporary = DocumentsContract.createDocument(resolver, folder, "application/octet-stream",
                 ".diplayer-" + UUID.randomUUID() + ".part");
         if (temporary == null) throw new IOException("Cannot create temporary USB file");
         boolean published = false;
         try {
-            try (FileInputStream input = new FileInputStream(source);
-                 OutputStream output = resolver.openOutputStream(temporary, "w")) {
+            try (OutputStream output = resolver.openOutputStream(temporary, "w")) {
                 if (output == null) throw new IOException("Cannot open temporary USB file");
-                byte[] buffer = new byte[64 * 1024];
-                int count;
-                while ((count = input.read(buffer)) != -1) {
-                    if (Thread.currentThread().isInterrupted()) throw new IOException("USB write interrupted");
-                    output.write(buffer, 0, count);
-                }
+                writer.write(output);
             }
             try (Cursor cursor = resolver.query(temporary, new String[]{Document.COLUMN_SIZE},
                     null, null, null)) {
                 if (cursor == null || !cursor.moveToFirst() || cursor.isNull(0)
-                        || cursor.getLong(0) != source.length()) {
+                        || cursor.getLong(0) != size) {
                     throw new IOException("USB write could not be verified");
                 }
             }
-            Uri document = DocumentsContract.renameDocument(resolver, temporary, fileName(name, quality.suffix(hash)));
+            Uri document = DocumentsContract.renameDocument(resolver, temporary, name);
             if (document == null) throw new IOException("Cannot name USB music file");
             published = true;
+            return document;
         } finally {
             if (!published) {
                 try { DocumentsContract.deleteDocument(resolver, temporary); }

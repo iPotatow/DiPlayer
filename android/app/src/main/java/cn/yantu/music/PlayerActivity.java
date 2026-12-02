@@ -1,7 +1,6 @@
 package cn.yantu.music;
 
 import android.content.*;
-import android.content.res.AssetFileDescriptor;
 import android.graphics.*;
 import android.media.*;
 import android.media.session.MediaSession;
@@ -162,7 +161,6 @@ public class PlayerActivity extends FlutterActivity {
                 case "cancelScan": cancelScan(true); break;
                 case "catalog": result.success(prefs.getString("catalog", null)); return;
                 case "saveCatalog": prefs.edit().putString("catalog", call.arguments()).apply(); break;
-                case "demo": scan(""); break;
                 case "pick": pickDirectory(); break;
                 case "background": moveTaskToBack(true); break;
                 case "load":
@@ -252,20 +250,6 @@ public class PlayerActivity extends FlutterActivity {
     }
 
     private byte[] cover(String id) {
-        try {
-            if (id.matches("demo[0-2]")) {
-                String[] assets = {"sunset.jpg", "coast.jpg", "wind.jpg"};
-                try (InputStream input = getAssets().open(assets[id.charAt(4) - '0']);
-                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                    byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-                    return output.toByteArray();
-                }
-            }
-        } catch (IOException error) {
-            return null;
-        }
         Uri uri = sources.get(id);
         if (uri == null) return null;
         MediaMetadataRetriever metadata = new MediaMetadataRetriever();
@@ -332,7 +316,7 @@ public class PlayerActivity extends FlutterActivity {
                     library.save(indexed);
                     boolean sameSource = currentSnapshot != null
                             ? source.equals(currentSnapshot.source) : restoreCached && previous != null;
-                    publishLibrary(indexed, false, sameSource, true, cancellation);
+                    publishLibrary(indexed, false, sameSource, !source.isEmpty(), cancellation);
                 }
             } catch (CancellationException ignored) {
                 // Cancellation keeps the last complete snapshot.
@@ -502,7 +486,8 @@ public class PlayerActivity extends FlutterActivity {
                             String name = artist == null || artist.isEmpty() ? title : artist + " - " + title;
                             KugouUsbStorage.save(this, downloadTree(call.argument("destination")),
                                     call.argument("hash"), KugouUsbStorage.Quality.fromId(call.argument("quality")),
-                                    name, call.argument("path"));
+                                    name, call.argument("path"), call.argument("cover"),
+                                    call.argument("lyrics"));
                             response = null;
                             break;
                         default:
@@ -640,13 +625,9 @@ public class PlayerActivity extends FlutterActivity {
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build());
-            if(id.matches("demo[0-2]")) {
-                try(AssetFileDescriptor fd=getAssets().openFd(id+".wav")) {p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());}
-            } else {
-                Uri uri = sources.get(id);
-                if (uri == null) throw new IOException();
-                p.setDataSource(this, uri);
-            }
+            Uri uri = sources.get(id);
+            if (uri == null) throw new IOException();
+            p.setDataSource(this, uri);
             p.setOnPreparedListener(mp -> {
                 if (mp != player) return;
                 prepared = true;

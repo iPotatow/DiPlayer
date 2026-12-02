@@ -11,8 +11,6 @@ import 'kugou_page.dart';
 import 'player.dart';
 import 'relief_theme.dart';
 
-const defaultCover = 'android/app/src/main/assets/sunset.jpg';
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(
@@ -384,13 +382,22 @@ class _DeckState extends State<Deck>
     final panelWidth = width - playerWidth - 1;
     return Column(
       children: [
-        topBar(width, keepBrand: true),
+        DecoratedBox(
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: surfaceOutline)),
+          ),
+          child: topBar(width, keepBrand: true),
+        ),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(width: playerWidth, child: residentPlayer(current)),
-              const VerticalDivider(width: 1, thickness: 1, color: line),
+              const VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: surfaceOutline,
+              ),
               Expanded(
                 child: ClipRect(
                   child: Stack(
@@ -411,16 +418,7 @@ class _DeckState extends State<Deck>
                                       Page.home when player.tracks.isEmpty =>
                                         player.loading
                                             ? scanningLibrary()
-                                            : emptyLibrary(),
-                                      Page.home when player.usingDemo =>
-                                        libraryState(
-                                          '示例曲库',
-                                          description: '连接 U 盘后，选择存放自己歌曲的文件夹。',
-                                          browseDemo: () => navigate(
-                                            Page.library,
-                                            tab: LibraryTab.folders,
-                                          ),
-                                        ),
+                                            : emptyLibrary(dashboard: true),
                                       Page.home => home(panelWidth: panelWidth),
                                       Page.library => library(
                                         panelWidth: panelWidth,
@@ -495,8 +493,7 @@ class _DeckState extends State<Deck>
               SizedBox.square(
                 dimension: side,
                 child: ReliefPanel(
-                  radius: 22,
-                  padding: const EdgeInsets.all(3),
+                  radius: 20,
                   child: current == null
                       ? const Center(
                           child: Icon(DeckIcons.record, color: muted, size: 42),
@@ -506,7 +503,7 @@ class _DeckState extends State<Deck>
                           label: '打开正在播放',
                           child: InkWell(
                             onTap: () => navigate(Page.playing),
-                            child: cover(current, radius: 19),
+                            child: cover(current, radius: 20),
                           ),
                         ),
                 ),
@@ -560,11 +557,14 @@ class _DeckState extends State<Deck>
       children: [
         deckSectionHeading(hasLyrics ? '同步歌词' : '播放详情', DeckIcons.playCircle),
         const SizedBox(height: 16),
-        Expanded(
+        Flexible(
+          fit: hasLyrics ? FlexFit.tight : FlexFit.loose,
           child: ReliefPanel(
+            raised: false,
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
             child: current == null
                 ? Center(
+                    heightFactor: 1,
                     child: OutlinedButton.icon(
                       onPressed: () =>
                           navigate(Page.library, tab: LibraryTab.folders),
@@ -575,6 +575,7 @@ class _DeckState extends State<Deck>
                 : hasLyrics
                 ? LyricsView(player, key: ValueKey(current.id))
                 : Column(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
@@ -595,7 +596,7 @@ class _DeckState extends State<Deck>
                           style: const TextStyle(color: muted, fontSize: 16),
                         ),
                       ),
-                      Expanded(child: upcoming()),
+                      Flexible(child: upcoming(shrinkWrap: true)),
                     ],
                   ),
           ),
@@ -783,7 +784,7 @@ class _DeckState extends State<Deck>
         ],
         if (player.loading && player.tracks.isNotEmpty || player.error != null)
           scanStatus(),
-        if (!player.usingDemo && player.tracks.isNotEmpty)
+        if (player.tracks.isNotEmpty)
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -808,8 +809,7 @@ class _DeckState extends State<Deck>
         const SizedBox(height: 20),
         Row(
           children: [
-            heading('我的文件夹'),
-            const SizedBox(width: 12),
+            Expanded(child: heading('我的文件夹')),
             TextButton.icon(
               onPressed: () => navigate(Page.library, tab: LibraryTab.folders),
               label: const Text('查看全部'),
@@ -823,13 +823,17 @@ class _DeckState extends State<Deck>
           player.loading ? scanningLibrary() : emptyLibrary()
         else
           ReliefPanel(
+            raised: panelWidth == null,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Column(
               children: [
-                for (final name in samples)
+                for (final (index, name) in samples.indexed) ...[
+                  if (index > 0) deckListDivider(context, index),
                   ListTile(
                     minTileHeight: 64,
-                    leading: const Icon(DeckIcons.folder, color: accentInk),
+                    leading: panelWidth == null
+                        ? const Icon(DeckIcons.folder, color: accentInk)
+                        : libraryGroupIcon(DeckIcons.folder),
                     title: heading(name, size: 21),
                     trailing: const Icon(DeckIcons.chevron),
                     onTap: () => setState(() {
@@ -838,6 +842,7 @@ class _DeckState extends State<Deck>
                       page = Page.library;
                     }),
                   ),
+                ],
               ],
             ),
           ),
@@ -849,17 +854,22 @@ class _DeckState extends State<Deck>
     String label, {
     String? description,
     String? error,
-    VoidCallback? browseDemo,
     bool retry = false,
-  }) => Center(
+    bool dashboard = false,
+  }) => Align(
+    alignment: dashboard ? Alignment.topLeft : Alignment.center,
     child: SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: dashboard ? EdgeInsets.zero : const EdgeInsets.all(16),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 540),
         child: ReliefPanel(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          raised: !dashboard,
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: dashboard
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
               Icon(
                 error == null ? DeckIcons.folder : DeckIcons.warning,
@@ -869,7 +879,7 @@ class _DeckState extends State<Deck>
               const SizedBox(height: 10),
               Text(
                 label,
-                textAlign: TextAlign.center,
+                textAlign: dashboard ? TextAlign.start : TextAlign.center,
                 style: const TextStyle(
                   color: ink,
                   fontSize: 27,
@@ -881,13 +891,15 @@ class _DeckState extends State<Deck>
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     message,
-                    textAlign: TextAlign.center,
+                    textAlign: dashboard ? TextAlign.start : TextAlign.center,
                     style: const TextStyle(color: muted, fontSize: 17),
                   ),
                 ),
               const SizedBox(height: 16),
               Wrap(
-                alignment: WrapAlignment.center,
+                alignment: dashboard
+                    ? WrapAlignment.start
+                    : WrapAlignment.center,
                 spacing: 12,
                 runSpacing: 8,
                 children: [
@@ -906,11 +918,6 @@ class _DeckState extends State<Deck>
                     OutlinedButton(
                       onPressed: () => player.send('pick'),
                       child: const Text('重新选择目录'),
-                    )
-                  else
-                    OutlinedButton(
-                      onPressed: browseDemo ?? () => player.send('demo'),
-                      child: Text(browseDemo == null ? '试听示例唱片' : '浏览示例唱片'),
                     ),
                 ],
               ),
@@ -947,16 +954,23 @@ class _DeckState extends State<Deck>
     ),
   );
 
-  Widget emptyLibrary() {
+  Widget emptyLibrary({bool dashboard = false}) {
     final error = player.error;
-    if (error != null) return libraryState('无法读取音乐目录', error: error);
-    if (player.scanCancelled) return libraryState('已取消扫描', retry: true);
+    if (error != null)
+      return libraryState('无法读取音乐目录', error: error, dashboard: dashboard);
+    if (player.scanCancelled)
+      return libraryState('已取消扫描', retry: true, dashboard: dashboard);
     return player.source.isEmpty
-        ? libraryState('还没有音乐', description: '插入 U 盘后，选择存放歌曲的文件夹。')
+        ? libraryState(
+            '还没有音乐',
+            description: '插入 U 盘后，选择存放歌曲的文件夹。',
+            dashboard: dashboard,
+          )
         : libraryState(
             '没有找到音乐',
             description: '确认「${player.source}」中已有音乐文件，再重新扫描或选择其他目录。',
             retry: true,
+            dashboard: dashboard,
           );
   }
 
@@ -1486,13 +1500,11 @@ class _DeckState extends State<Deck>
         const PopupMenuItem(value: TrackAction.next, child: Text('下一首播放')),
         const PopupMenuItem(value: TrackAction.append, child: Text('加入队尾')),
       ],
-      if (!player.usingDemo) ...[
-        PopupMenuItem(
-          value: TrackAction.favorite,
-          child: Text(player.isFavorite(track) ? '取消收藏' : '收藏歌曲'),
-        ),
-        const PopupMenuItem(value: TrackAction.playlist, child: Text('加入歌单')),
-      ],
+      PopupMenuItem(
+        value: TrackAction.favorite,
+        child: Text(player.isFavorite(track) ? '取消收藏' : '收藏歌曲'),
+      ),
+      const PopupMenuItem(value: TrackAction.playlist, child: Text('加入歌单')),
       if (playlist != null || queue && track.id != player.id)
         PopupMenuItem(
           value: TrackAction.remove,
@@ -1721,9 +1733,14 @@ class _DeckState extends State<Deck>
           if (player.tracks.isNotEmpty &&
               (player.loading || player.error != null))
             scanStatus(),
-          Expanded(
+          Flexible(
+            fit: panelWidth == null ? FlexFit.tight : FlexFit.loose,
             child: ReliefPanel(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              raised: panelWidth == null,
+              padding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: panelWidth == null ? 0 : 4,
+              ),
               child: switch ((player.loading, player.error, group.isEmpty)) {
                 (true, _, true) when player.tracks.isEmpty => scanningLibrary(),
                 (_, _, true) when groupName != null => const Center(
@@ -1732,6 +1749,7 @@ class _DeckState extends State<Deck>
                 (_, _, true) => emptyLibrary(),
                 _ when libraryTab == LibraryTab.songs || groupName != null =>
                   ListView.separated(
+                    shrinkWrap: panelWidth != null,
                     separatorBuilder: deckListDivider,
                     key: PageStorageKey((libraryTab, groupName)),
                     itemCount: group.length,
@@ -1745,6 +1763,7 @@ class _DeckState extends State<Deck>
                     ),
                   ),
                 _ => ListView.separated(
+                  shrinkWrap: panelWidth != null,
                   key: PageStorageKey(libraryTab),
                   separatorBuilder: deckListDivider,
                   itemCount: entries.length,
@@ -1760,13 +1779,12 @@ class _DeckState extends State<Deck>
                                 dimension: 54,
                                 child: cover(entry.value.first),
                               )
-                            : Icon(
+                            : libraryGroupIcon(
                                 byArtist
                                     ? DeckIcons.artist
                                     : byAlbum
                                     ? DeckIcons.record
                                     : DeckIcons.folder,
-                                color: accentInk,
                               ),
                         title: heading(name, size: 23),
                         subtitle: Text(
@@ -1920,13 +1938,20 @@ class _DeckState extends State<Deck>
     );
   }
 
-  Widget upcoming() {
+  Widget upcoming({bool shrinkWrap = false}) {
     final queue = player.queue;
     final upcoming = queue
         .skip(queue.indexWhere((track) => track.id == player.id) + 1)
         .toList();
-    if (upcoming.isEmpty) return const Center(child: Text('暂无待播曲目'));
+    if (upcoming.isEmpty) {
+      if (!shrinkWrap) return const Center(child: Text('暂无待播曲目'));
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 14),
+        child: Center(heightFactor: 1, child: Text('暂无待播曲目')),
+      );
+    }
     return ListView.builder(
+      shrinkWrap: shrinkWrap,
       itemCount: upcoming.length,
       itemBuilder: (_, i) =>
           trackRow(upcoming[i], () => player.select(upcoming[i])),
@@ -2336,10 +2361,15 @@ class Artwork extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder(
     future: bytes,
     builder: (context, snapshot) {
-      final placeholder = Image.asset(
-        defaultCover,
-        fit: BoxFit.cover,
-        excludeFromSemantics: true,
+      const placeholder = ColoredBox(
+        color: highlight,
+        child: Center(
+          child: FractionallySizedBox(
+            widthFactor: .45,
+            heightFactor: .45,
+            child: FittedBox(child: Icon(DeckIcons.record, color: accentInk)),
+          ),
+        ),
       );
       final data = snapshot.data;
       return SizedBox.expand(

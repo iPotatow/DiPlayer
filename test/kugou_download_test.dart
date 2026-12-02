@@ -45,6 +45,8 @@ void main() {
   const hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
   const usbRoot = 'content://test.documents/tree/usb';
+  const coverBytes = [0xff, 0xd8, 0xff, 0xd9];
+  const expectedLrc = '[00:01.250]同步歌词';
   for (final outcome in [
     'complete',
     'partial',
@@ -97,6 +99,43 @@ void main() {
           case '/audio.flac':
             audioRequests++;
             response.add(complete ? [1, 2, 3, 4] : [1, 2]);
+          case '/app/i/getSongInfo.php' when outcome == 'complete':
+            expect(request.uri.queryParameters['hash'], hash.toUpperCase());
+            expect(request.uri.queryParameters['cmd'], 'playInfo');
+            response.write(
+              jsonEncode({'album_img': 'https://cover.test/{size}/front.jpg'}),
+            );
+          case '/400/front.jpg':
+            response.add(coverBytes);
+          case '/search' when outcome == 'complete':
+            expect(request.uri.queryParameters['hash'], hash);
+            expect(request.uri.queryParameters['timelength'], '30000');
+            expect(request.uri.queryParameters.containsKey('token'), isFalse);
+            response.write(
+              jsonEncode({
+                'candidates': [
+                  {
+                    'id': 42,
+                    'accesskey': 'test-key',
+                    'krctype': audioRequests == 3 ? 1 : 0,
+                  },
+                ],
+              }),
+            );
+          case '/download':
+            expect(request.uri.queryParameters['id'], '42');
+            expect(request.uri.queryParameters['accesskey'], 'test-key');
+            final krc = audioRequests == 3;
+            expect(request.uri.queryParameters['fmt'], krc ? 'krc' : 'lrc');
+            final bytes = krc
+                ? _krcFixture('[1250,900]<0,900,0>同步歌词')
+                : utf8.encode(expectedLrc);
+            response.write(
+              jsonEncode({
+                'fmt': krc ? 'krc' : 'lrc',
+                'content': base64Encode(bytes),
+              }),
+            );
           default:
             response.statusCode = HttpStatus.notFound;
         }
@@ -164,6 +203,13 @@ void main() {
             expect(args['hash'], hash);
             expect(args['title'], '测试曲目');
             expect(args['artist'], '测试歌手');
+            if (outcome == 'complete') {
+              expect(args['cover'], coverBytes);
+              expect(args['lyrics'], expectedLrc);
+            } else {
+              expect(args.containsKey('cover'), isFalse);
+              expect(args.containsKey('lyrics'), isFalse);
+            }
             expect(await File(args['path'] as String).readAsBytes(), [
               1,
               2,
@@ -258,4 +304,31 @@ void main() {
       }, _LocalKugou(Uri.parse('http://127.0.0.1:${server.port}')));
     });
   }
+}
+
+List<int> _krcFixture(String text) {
+  const key = [
+    64,
+    71,
+    97,
+    119,
+    94,
+    50,
+    116,
+    71,
+    81,
+    54,
+    49,
+    45,
+    206,
+    210,
+    110,
+    105,
+  ];
+  final compressed = zlib.encode(utf8.encode(text));
+  return [
+    ...ascii.encode('krc1'),
+    for (var i = 0; i < compressed.length; i++)
+      compressed[i] ^ key[i % key.length],
+  ];
 }

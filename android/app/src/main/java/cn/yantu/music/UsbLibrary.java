@@ -86,7 +86,7 @@ final class UsbLibrary {
                         .put("lyrics", row.has("lrc")));
             }
             return new JSONObject().put("label", label).put("tracks", tracks)
-                    .put("demo", source.isEmpty()).put("cached", cached)
+                    .put("cached", cached)
                     .put("sameSource", sameSource).put("available", available);
         }
     }
@@ -150,16 +150,7 @@ final class UsbLibrary {
 
     Snapshot scan(String source, Snapshot previous, AtomicBoolean cancelled, Progress progress)
             throws IOException, JSONException {
-        if (source.isEmpty()) {
-            JSONArray demos = new JSONArray();
-            String[] titles = {"落日匝道", "海岸慢行", "晚风来信"};
-            for (int i = 0; i < titles.length; i++) {
-                demos.put(new JSONObject().put("id", "demo" + i).put("title", titles[i])
-                        .put("artist", "DiPlayer 录音室").put("folder", "公路来信")
-                        .put("album", "公路来信").put("track", i + 1).put("ms", 24000));
-            }
-            return new Snapshot(source, "示例唱片", demos);
-        }
+        if (source.isEmpty()) return new Snapshot(source, "", new JSONArray());
 
         Uri tree = Uri.parse(source);
         String label = label(tree);

@@ -153,7 +153,6 @@ class Player extends ChangeNotifier {
   String? id;
   String source = '';
   String scanSource = '';
-  bool usingDemo = false;
   String? error;
   bool loading = true, playing = false, _failed = false, disposed = false;
   bool available = true;
@@ -407,7 +406,7 @@ class Player extends ChangeNotifier {
   void save() {
     _resume = {
       ..._resume,
-      if (id != null && !usingDemo) ...{
+      if (id != null) ...{
         'id': id,
         'pos': displayedPosition,
         'order': List.of(order),
@@ -464,7 +463,7 @@ class Player extends ChangeNotifier {
 
   void _recordPlay() {
     final current = id;
-    if (current == null || usingDemo || _recordedTrack == current) return;
+    if (current == null || _recordedTrack == current) return;
     _recordedTrack = current;
     _recent
       ..remove(current)
@@ -632,9 +631,8 @@ class Player extends ChangeNotifier {
     available = data['available'] != false;
     error = null;
     source = data['label'] as String;
-    usingDemo = data['demo'] == true;
     tracks = _readTracks(data['tracks']);
-    if (!usingDemo) _sortTracks();
+    _sortTracks();
     _covers.clear();
     _indexTracks();
     if (keep && previous != null) {

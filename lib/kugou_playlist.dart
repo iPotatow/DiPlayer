@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
+part 'kugou_download_metadata.dart';
+
 typedef KugouPageResult<T> = ({List<T> items, bool hasMore});
 
 class KugouSong {
@@ -278,6 +280,10 @@ class KugouPlaylistApi {
           duration > 10000 && (length - duration).abs() > 3000) {
         throw KugouException('文件无法作为完整的 ${quality.label} 音频播放。');
       }
+      final (cover, lyrics) = await (
+        _optionalDownloadMetadata(() => _downloadCover(_client, song)),
+        _optionalDownloadMetadata(() => _downloadLyrics(_client, song)),
+      ).wait;
       await _offline.invokeMethod<void>('writeToUsb', {
         'destination': destination,
         'hash': hash,
@@ -285,6 +291,8 @@ class KugouPlaylistApi {
         'title': song.title,
         'artist': song.artist,
         'path': file.path,
+        if (cover != null) 'cover': cover,
+        if (lyrics != null) 'lyrics': lyrics,
       });
     } finally {
       if (await temporary.exists()) await temporary.delete(recursive: true);
