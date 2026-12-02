@@ -36,7 +36,7 @@ void main() {
       (_) {},
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '本地曲库'));
+    await tester.tap(find.widgetWithText(TextButton, '曲库'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '收藏与歌单'));
     await tester.pumpAndSettle();
@@ -47,7 +47,7 @@ void main() {
 
     expect(find.text('扫码登录'), findsOneWidget);
     expect(find.text('暂无播放'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '本地曲库'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '曲库'), findsOneWidget);
     final kugouNavigator = tester.state<NavigatorState>(
       find.descendant(of: find.byType(Deck), matching: find.byType(Navigator)),
     );
@@ -55,7 +55,7 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, '首页'));
     await tester.pumpAndSettle();
     expect(find.text('扫码登录'), findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, '本地曲库'));
+    await tester.tap(find.widgetWithText(TextButton, '曲库'));
     await tester.pumpAndSettle();
     expect(find.text('扫码登录'), findsOneWidget);
     expect(
@@ -68,7 +68,7 @@ void main() {
       same(kugouNavigator),
     );
 
-    await tester.tap(find.widgetWithText(TextButton, '本地曲库'));
+    await tester.tap(find.widgetWithText(TextButton, '曲库'));
     await tester.pumpAndSettle();
     expect(find.text('扫码登录'), findsNothing);
     await tester.tap(find.text('我的酷狗歌单'));

@@ -519,7 +519,7 @@ class _DeckState extends State<Deck>
               const SizedBox(height: 12),
               heading('暂无播放', size: 26),
               const SizedBox(height: 6),
-              const Text('从本地曲库选择一首歌', style: TextStyle(color: muted)),
+              const Text('从曲库选择一首歌', style: TextStyle(color: muted)),
             ],
           ),
         );
@@ -617,7 +617,7 @@ class _DeckState extends State<Deck>
                       onPressed: () =>
                           navigate(Page.library, tab: LibraryTab.folders),
                       icon: const Icon(DeckIcons.folder),
-                      label: const Text('浏览本地曲库'),
+                      label: const Text('浏览曲库'),
                     ),
                   )
                 : hasLyrics
@@ -704,7 +704,7 @@ class _DeckState extends State<Deck>
 
   Widget topBar(double width, {bool keepBrand = false}) {
     final backLabel = switch (playbackOrigin) {
-      Page.library => selectedGroup ?? '本地曲库',
+      Page.library => selectedGroup ?? '曲库',
       _ => '首页',
     };
     final returnButton = TextButton.icon(
@@ -753,7 +753,7 @@ class _DeckState extends State<Deck>
     final navigation = tabs(
       items: const {
         Page.home: '首页',
-        Page.library: '本地曲库',
+        Page.library: '曲库',
         Page.playing: '正在播放',
       },
       value: page == Page.search ? searchOrigin : page,
@@ -1052,7 +1052,7 @@ class _DeckState extends State<Deck>
     return player.source.isEmpty
         ? libraryState(
             '选择音乐目录',
-            description: '插入 U 盘，授权音乐文件夹后即可浏览本地曲库。',
+            description: '插入 U 盘，授权音乐文件夹后即可浏览曲库。',
             dashboard: dashboard,
           )
         : libraryState(
@@ -1128,7 +1128,7 @@ class _DeckState extends State<Deck>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (wide && MediaQuery.viewInsetsOf(context).bottom == 0) ...[
-              deckSectionHeading('搜索本地曲库', Icons.search_rounded),
+              deckSectionHeading('搜索曲库', Icons.search_rounded),
               const SizedBox(height: 14),
             ],
             Align(
@@ -1220,7 +1220,7 @@ class _DeckState extends State<Deck>
     children: [
       Row(
         children: [
-          Expanded(child: deckSectionHeading('本地曲库', DeckIcons.playCircle)),
+          Expanded(child: deckSectionHeading('曲库', DeckIcons.playCircle)),
           if (showSource && player.source.isNotEmpty) ...[
             const Icon(DeckIcons.usb, color: muted, size: 20),
             const SizedBox(width: 8),
@@ -1744,7 +1744,7 @@ class _DeckState extends State<Deck>
             Row(
               children: [
                 Flexible(
-                  child: deckSectionHeading('本地曲库', DeckIcons.playCircle),
+                  child: deckSectionHeading('曲库', DeckIcons.playCircle),
                 ),
                 if (player.source.isNotEmpty) ...[
                   const SizedBox(width: 16),

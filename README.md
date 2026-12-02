@@ -30,7 +30,7 @@
 
 应用会先显示上次扫描的曲库，再增量读取 U 盘。曲库可以手动刷新或取消扫描。U 盘断开时会保存当前曲目、队列和进度，重新连上原目录后，可手动继续播放。
 
-在「本地曲库 → 收藏与歌单 → 我的酷狗歌单」中，用手机酷狗音乐概念版扫码并确认。登录后可联网查看账号中的自建、收藏歌单及曲目。歌单页默认使用 [Hello World 洛雪音源](https://raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js)。首次使用时联网获取 260925 版脚本，校验后缓存。也可选择「更换音源」，导入支持酷狗（`kg`）的洛雪自定义源 `.js` 文件，手动导入的音源优先使用。酷狗登录用于读取歌单，下载经由自定义源的 `musicUrl` 获取音频地址。导入后，从该音源声明支持的 128 kbps MP3、320 kbps MP3 和 FLAC 无损中选择音质，再下载单曲或整张歌单。首次下载时选择 U 盘可写目录，歌曲保存在「酷狗下载」子文件夹。同一曲目的同一音质只保存一份，选择当前曲库目录时，完成后会自动刷新曲库。 Android 使用系统密钥库加密保存在本机的登录凭证，可在歌单页退出登录。接口参考 [KugouMusic.NET](https://github.com/Linsxyx/KugouMusic.NET) 和 [KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)。
+在「曲库 → 收藏与歌单 → 我的酷狗歌单」中，用手机酷狗音乐概念版扫码并确认。登录后可联网查看账号中的自建、收藏歌单及曲目。歌单页默认使用 [Hello World 洛雪音源](https://raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js)。首次使用时联网获取 260925 版脚本，校验后缓存。也可选择「更换音源」，导入支持酷狗（`kg`）的洛雪自定义源 `.js` 文件，手动导入的音源优先使用。酷狗登录用于读取歌单，下载经由自定义源的 `musicUrl` 获取音频地址。导入后，从该音源声明支持的 128 kbps MP3、320 kbps MP3 和 FLAC 无损中选择音质，再下载单曲或整张歌单。首次下载时选择 U 盘可写目录，歌曲保存在「酷狗下载」子文件夹。同一曲目的同一音质只保存一份，选择当前曲库目录时，完成后会自动刷新曲库。 Android 使用系统密钥库加密保存在本机的登录凭证，可在歌单页退出登录。接口参考 [KugouMusic.NET](https://github.com/Linsxyx/KugouMusic.NET) 和 [KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)。
 
 ## 从源码构建
 

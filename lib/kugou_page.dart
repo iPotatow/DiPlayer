@@ -601,7 +601,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         try {
           await widget.api.refreshDownloads(destination);
         } on Exception {
-          error ??= '歌曲已保存，请手动刷新本地曲库。';
+          error ??= '歌曲已保存，请手动刷新曲库。';
         }
       }
       if (mounted) {
