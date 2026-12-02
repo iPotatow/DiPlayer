@@ -409,21 +409,75 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     unawaited(_loadSource());
   }
 
-  Future<void> _loadSource({bool pick = false}) async {
-    if (pick) {
+  Future<void> _editSourceUrl() async {
+    final form = GlobalKey<FormState>();
+    var value = _source?.url ?? '';
+    final url = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        void submit() {
+          if (form.currentState!.validate()) {
+            Navigator.of(context).pop(value.trim());
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('音源链接'),
+          content: Form(
+            key: form,
+            child: TextFormField(
+              initialValue: value,
+              decoration: const InputDecoration(labelText: 'HTTPS 链接'),
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              autocorrect: false,
+              onChanged: (text) => value = text,
+              onFieldSubmitted: (_) => submit(),
+              validator: (text) {
+                final address = text?.trim() ?? '';
+                final uri = Uri.tryParse(address);
+                if (!address.startsWith('https://') ||
+                    address.length > 2048 ||
+                    uri == null ||
+                    uri.host.isEmpty ||
+                    uri.userInfo.isNotEmpty) {
+                  return '请输入有效的 HTTPS 音源链接';
+                }
+                return null;
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(onPressed: submit, child: const Text('保存')),
+          ],
+        );
+      },
+    );
+    if (mounted && url != null) await _loadSource(url: url);
+  }
+
+  Future<void> _loadSource({String? url}) async {
+    if (url != null) {
       setState(() {
         _sourceBusy = true;
         _message = null;
       });
     }
     try {
-      final source = await widget.api.downloadSource(pick: pick);
+      final source = await widget.api.downloadSource(url: url);
       if (!mounted || source == null || source.qualities.isEmpty) return;
       setState(() {
         _source = source;
         if (!source.qualities.contains(_quality))
           _quality = source.qualities.first;
-        if (pick) _status.clear();
+        if (url != null) {
+          _status.clear();
+          _failures.clear();
+        }
       });
     } on Exception catch (error) {
       if (mounted) setState(() => _message = _errorMessage(error));
@@ -530,7 +584,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     try {
       final source = await widget.api.downloadSource();
       if (source == null || !source.qualities.contains(quality)) {
-        throw const KugouException('请导入支持所选音质的洛雪音源。');
+        throw const KugouException('请填写支持所选音质的洛雪音源链接。');
       }
       if (_stop || !mounted) return;
       var tracks = single == null
@@ -666,10 +720,8 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                         ),
                       ),
                       OutlinedButton(
-                        onPressed: _busy || _sourceBusy
-                            ? null
-                            : () => _loadSource(pick: true),
-                        child: Text(_source == null ? '导入音源' : '更换音源'),
+                        onPressed: _busy || _sourceBusy ? null : _editSourceUrl,
+                        child: Text(_source == null ? '设置音源链接' : '更换音源'),
                       ),
                     ],
                   ),

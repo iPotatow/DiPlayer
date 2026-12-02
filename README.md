@@ -27,7 +27,9 @@
 
 在「曲库 → 收藏与歌单 → 我的酷狗歌单」中，用手机酷狗音乐概念版扫码确认，即可联网查看自建和收藏的歌单。登录凭证由 Android 系统密钥库加密保存在本机，可在歌单页退出登录。
 
-1.7.7 测试包支持在歌单详情点击「更换音源」，导入兼容酷狗（`kg`）的洛雪音源 `.js` 文件。默认使用经校验的 [Hello World 音源](https://raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js)。按音源提供的音质将单曲或整张歌单保存到 U 盘的「酷狗下载」文件夹。同一首歌的同一音质只保存一份。
+在最新源码构建中，歌单详情的「更换音源」支持填写兼容酷狗（`kg`）的洛雪音源 HTTPS 链接。默认使用经校验的 [Hello World 音源](https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js)。仓库内的 1.7.7 测试 APK 使用 `.js` 文件导入方式。
+
+按音源提供的音质将单曲或整张歌单保存到 U 盘的「酷狗下载」文件夹。同一首歌的同一音质只保存一份。
 
 接口参考 [KugouMusic.NET](https://github.com/Linsxyx/KugouMusic.NET) 和 [KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)。
 

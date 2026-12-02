@@ -82,6 +82,7 @@ enum KugouDownloadQuality {
 
 typedef LxDownloadSource = ({
   String name,
+  String? url,
   List<KugouDownloadQuality> qualities,
 });
 
@@ -163,14 +164,16 @@ class KugouPlaylistApi {
     _http?.close(force: true);
   }
 
-  Future<LxDownloadSource?> downloadSource({bool pick = false}) async {
+  Future<LxDownloadSource?> downloadSource({String? url}) async {
     final source = await _lx.invokeMapMethod<String, dynamic>(
-      pick ? 'import' : 'source',
+      url == null ? 'source' : 'setSourceUrl',
+      url == null ? null : {'url': url},
     );
     if (source == null) return null;
     final offered = source['qualities'];
     return (
       name: _field(source['name']) ?? '洛雪自定义音源',
+      url: _field(source['url']),
       qualities: [
         for (final quality in KugouDownloadQuality.values)
           if (offered is List && offered.contains(quality.lxType)) quality,

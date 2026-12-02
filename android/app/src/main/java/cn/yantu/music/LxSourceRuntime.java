@@ -1,11 +1,8 @@
 package cn.yantu.music;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
@@ -26,6 +23,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -39,12 +37,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class LxSourceRuntime {
-    static final int PICK_SCRIPT = 3;
     private static final int MAX_SCRIPT = 1024 * 1024;
     private static final int MAX_REQUESTS = 8;
     private static final String USER_SCRIPT = "script";
+    private static final String USER_URL = "url";
     private static final String DEFAULT_URL =
-            "https://raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js";
+            "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js";
     // Hello World 260925. Update the digest after reviewing a new upstream script.
     private static final String DEFAULT_SHA256 = "EteiiWR7T0/4uU1LJ9BqVbfKm5vmrInGAsrCBS7O1yM=";
     private static final String DEFAULT_SCRIPT = "helloworld." + DEFAULT_SHA256;
@@ -67,6 +65,7 @@ final class LxSourceRuntime {
     private JSONObject scriptInfo;
     private List<String> qualities;
     private String saveKey;
+    private String sourceUrl;
     private boolean builtIn;
     private int nextResolveId;
     private int resolveId;
@@ -87,24 +86,21 @@ final class LxSourceRuntime {
                     else {
                         String saved = prefs.getString(USER_SCRIPT, null);
                         if (saved == null) loadDefault(result);
-                        else start(saved, null, false, result);
+                        else start(saved, null, prefs.getString(USER_URL, null), false, result);
                     }
                     break;
-                case "import":
-                    pending = result;
-                    try {
-                        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                                .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
-                        activity.startActivityForResult(picker, PICK_SCRIPT);
-                    } catch (ActivityNotFoundException error) {
-                        fail("车机缺少系统文件选择器。");
+                case "setSourceUrl":
+                    String url = call.argument("url");
+                    if (!validSourceUrl(url)) {
+                        result.error("lx_source", "请输入有效的 HTTPS 音源链接。", null);
+                    } else {
+                        loadRemote(url, false, result);
                     }
                     break;
                 case "resolve":
                     String quality = call.argument("quality");
                     if (qualities == null || !qualities.contains(quality)) {
-                        result.error("lx_source", "请导入支持所选音质的洛雪音源。", null);
+                        result.error("lx_source", "请填写支持所选音质的洛雪音源链接。", null);
                         return;
                     }
                     try {
@@ -126,66 +122,63 @@ final class LxSourceRuntime {
         });
     }
 
-    void pickerResult(int resultCode, Intent data) {
-        if (pending == null) return;
-        Uri uri = resultCode == Activity.RESULT_OK && data != null ? data.getData() : null;
-        if (uri == null) {
-            complete(null);
-            return;
-        }
-        worker.execute(() -> {
-            try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
-                if (input == null) throw new IOException("No script");
-                String loaded = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(
-                        LxSourceHttp.readBounded(input, MAX_SCRIPT))).toString();
-                main.post(() -> {
-                    if (!closed && pending != null) start(loaded, USER_SCRIPT, false, pending);
-                });
-            } catch (Exception error) {
-                main.post(() -> fail("无法读取音源。请选择 UTF-8 编码的洛雪音源 JS 文件。"));
-            }
-        });
-    }
-
     private void loadDefault(MethodChannel.Result result) {
         String cached = prefs.getString(DEFAULT_SCRIPT, null);
         if (cached != null) {
-            start(cached, null, true, result);
+            start(cached, null, DEFAULT_URL, true, result);
             return;
         }
+        loadRemote(DEFAULT_URL, true, result);
+    }
+
+    private void loadRemote(String url, boolean defaultSource, MethodChannel.Result result) {
         pending = result;
         worker.execute(() -> {
             try {
-                JSONObject response = new LxSourceHttp().execute(DEFAULT_URL,
-                        new JSONObject().put("timeout", 15_000));
-                if (response.optInt("statusCode") != 200) {
-                    throw new IOException("Default source unavailable");
-                }
-                byte[] bytes = Base64.decode(response.getString("raw"), Base64.NO_WRAP);
-                if (bytes.length == 0 || bytes.length > MAX_SCRIPT || !MessageDigest.isEqual(
+                byte[] bytes = fetchScript(url);
+                if (defaultSource && !MessageDigest.isEqual(
                         MessageDigest.getInstance("SHA-256").digest(bytes),
                         Base64.decode(DEFAULT_SHA256, Base64.NO_WRAP))) {
                     main.post(() -> {
-                        if (!closed) fail("Hello World 音源版本已变更，请导入音源或更新 DiPlayer。");
+                        if (!closed) fail("Hello World 音源版本已变更，请更换音源链接或更新 DiPlayer。");
                     });
                     return;
                 }
-                String loaded = new String(bytes, StandardCharsets.UTF_8);
+                String loaded = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                 main.post(() -> {
-                    if (!closed) start(loaded, DEFAULT_SCRIPT, true, result);
+                    if (!closed) start(loaded, defaultSource ? DEFAULT_SCRIPT : USER_SCRIPT,
+                            url, defaultSource, result);
                 });
             } catch (Exception error) {
                 main.post(() -> {
-                    if (!closed) fail("无法加载默认 Hello World 音源，请检查网络或手动导入音源。");
+                    if (!closed) fail("无法加载洛雪音源，请检查链接和网络后重试。");
                 });
             }
         });
     }
 
-    private void start(String source, String preferenceKey, boolean defaultSource, MethodChannel.Result result) {
+    private static byte[] fetchScript(String address) throws Exception {
+        JSONObject options = new JSONObject().put("timeout", 15_000);
+        for (int redirects = 0; redirects <= 5 && validSourceUrl(address); redirects++) {
+            JSONObject response = new LxSourceHttp().execute(address, options, MAX_SCRIPT);
+            int status = response.optInt("statusCode");
+            if (status == 200 && response.optInt("bytes") > 0) {
+                return Base64.decode(response.getString("raw"), Base64.NO_WRAP);
+            }
+            if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308) break;
+            String location = response.getJSONObject("headers").optString("location");
+            if (location.isEmpty()) break;
+            address = URI.create(address).resolve(location).toString();
+        }
+        throw new IOException("Source unavailable");
+    }
+
+    private void start(String source, String preferenceKey, String url, boolean defaultSource,
+                       MethodChannel.Result result) {
         destroyView();
         pending = result;
         saveKey = preferenceKey;
+        sourceUrl = url;
         builtIn = defaultSource;
         script = source;
         try {
@@ -229,7 +222,7 @@ final class LxSourceRuntime {
                     evaluate(bootstrap + "\nwindow.__lxStart(" + JSONObject.quote(script) + "," + scriptInfo + ")");
                 }
             });
-            scheduleTimeout("洛雪音源初始化超时，请检查音源文件和网络。", 65_000);
+            scheduleTimeout("洛雪音源初始化超时，请检查音源链接和网络。", 65_000);
             isolated.loadDataWithBaseURL(ORIGIN, DOCUMENT, "text/html", "UTF-8", null);
         } catch (Exception error) {
             destroyView();
@@ -283,7 +276,9 @@ final class LxSourceRuntime {
                 }
                 qualities = available;
                 if (saveKey != null) {
-                    prefs.edit().putString(saveKey, script).apply();
+                    SharedPreferences.Editor editor = prefs.edit().putString(saveKey, script);
+                    if (USER_SCRIPT.equals(saveKey)) editor.putString(USER_URL, sourceUrl);
+                    editor.apply();
                     saveKey = null;
                 }
                 complete(sourceInfo());
@@ -347,10 +342,15 @@ final class LxSourceRuntime {
         }
     }
 
+    private static boolean validSourceUrl(String url) {
+        return url != null && url.startsWith("https://") && validUrl(url);
+    }
+
     private Map<String, Object> sourceInfo() {
         Map<String, Object> info = new HashMap<>();
         info.put("name", builtIn ? "Hello World" : scriptInfo.optString("name"));
         info.put("qualities", qualities);
+        if (sourceUrl != null) info.put("url", sourceUrl);
         return info;
     }
 

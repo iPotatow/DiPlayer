@@ -40,8 +40,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '收藏与歌单'));
     await tester.pumpAndSettle();
-    final entry = find.text('我的酷狗歌单');
-    await tester.ensureVisible(entry);
+    final entry = find.widgetWithText(OutlinedButton, '我的酷狗歌单');
+    expect(entry.hitTestable(), findsOneWidget);
+    expect(find.text('还没有本地歌单').hitTestable(), findsOneWidget);
+    expect(
+      find.ancestor(of: entry, matching: find.byType(Scrollable)),
+      findsNothing,
+    );
     await tester.tap(entry);
     await tester.pumpAndSettle();
 
@@ -163,10 +168,24 @@ void main() {
     await tester.tap(find.text('我的自建歌单'));
     await tester.pumpAndSettle();
 
-    expect(find.text('导入音源'), findsOneWidget);
-    await tester.tap(find.text('导入音源'));
+    const link = 'https://audio.test/source.js';
+    await tester.tap(find.text('设置音源链接'));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'file:///source.js');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入有效的 HTTPS 音源链接'), findsOneWidget);
+    expect(api.sourceUrl, isNull);
+    await tester.enterText(find.byType(TextFormField), ' $link ');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(api.sourceUrl, link);
     expect(find.text('测试洛雪音源'), findsOneWidget);
+    await tester.tap(find.text('更换音源'));
+    await tester.pumpAndSettle();
+    expect(find.text(link), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('下载音质'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('320 kbps'));
@@ -319,13 +338,17 @@ class _PlaylistApi extends KugouPlaylistApi {
   }
 
   @override
-  Future<LxDownloadSource?> downloadSource({bool pick = false}) async {
-    if (pick) _sourceImported = true;
-    if (!_sourceImported) return null;
-    return (name: '测试洛雪音源', qualities: KugouDownloadQuality.values);
+  Future<LxDownloadSource?> downloadSource({String? url}) async {
+    if (url != null) sourceUrl = url;
+    if (sourceUrl == null) return null;
+    return (
+      name: '测试洛雪音源',
+      url: sourceUrl,
+      qualities: KugouDownloadQuality.values,
+    );
   }
 
-  bool _sourceImported = false;
+  String? sourceUrl;
 
   @override
   Future<String?> downloadDestination() async => 'content://test/tree/usb';

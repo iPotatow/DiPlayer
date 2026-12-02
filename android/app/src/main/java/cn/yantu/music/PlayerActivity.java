@@ -595,10 +595,6 @@ public class PlayerActivity extends FlutterActivity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == LxSourceRuntime.PICK_SCRIPT && lxSource != null) {
-            lxSource.pickerResult(result, data);
-            return;
-        }
         if (request != PICK_LIBRARY && request != PICK_DOWNLOAD_USB) return;
         Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
         if (tree != null) {

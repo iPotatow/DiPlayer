@@ -23,6 +23,10 @@ final class LxSourceHttp {
     private volatile boolean cancelled;
 
     JSONObject execute(String address, JSONObject options) throws Exception {
+        return execute(address, options, MAX_BODY);
+    }
+
+    JSONObject execute(String address, JSONObject options, int maxBody) throws Exception {
         URI uri = URI.create(address);
         if ((!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme()))
                 || uri.getHost() == null || uri.getUserInfo() != null) {
@@ -58,7 +62,7 @@ final class LxSourceHttp {
             int status = request.getResponseCode();
             byte[] bytes;
             try (InputStream input = status >= 400 ? request.getErrorStream() : request.getInputStream()) {
-                bytes = input == null ? new byte[0] : readBounded(input, MAX_BODY);
+                bytes = input == null ? new byte[0] : readBounded(input, maxBody);
             }
             JSONObject responseHeaders = new JSONObject();
             for (Map.Entry<String, List<String>> header : request.getHeaderFields().entrySet()) {

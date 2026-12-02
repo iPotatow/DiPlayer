@@ -1263,13 +1263,23 @@ class _DeckState extends State<Deck>
                   icon: const Icon(DeckIcons.back),
                 ),
               Expanded(child: heading(title, size: 25)),
-              if (selection == null)
+              if (selection == null) ...[
+                OutlinedButton.icon(
+                  onPressed: panelWidth == null
+                      ? () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(builder: (_) => const KugouPage()),
+                        )
+                      : openKugou,
+                  icon: const Icon(DeckIcons.queue),
+                  label: const Text('我的酷狗歌单'),
+                ),
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: newPlaylist,
                   icon: const Icon(Icons.add),
                   label: const Text('新建歌单'),
-                )
-              else ...[
+                ),
+              ] else ...[
                 if (songs.isNotEmpty)
                   TextButton(
                     onPressed: () => playGroup(songs, songs.first),
@@ -1306,6 +1316,7 @@ class _DeckState extends State<Deck>
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: selection == null
                   ? ListView(
+                      shrinkWrap: panelWidth != null,
                       children: [
                         ListTile(
                           minTileHeight: 64,
@@ -1342,24 +1353,6 @@ class _DeckState extends State<Deck>
                             trailing: Text('${item.ids.length} 首'),
                             onTap: () => openSaved(item.id),
                           ),
-                        const Divider(),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                          child: heading('在线歌单', size: 18),
-                        ),
-                        ListTile(
-                          minTileHeight: 64,
-                          leading: libraryGroupIcon(DeckIcons.queue),
-                          title: const Text('我的酷狗歌单'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: panelWidth == null
-                              ? () => Navigator.of(context).push<void>(
-                                  MaterialPageRoute(
-                                    builder: (_) => const KugouPage(),
-                                  ),
-                                )
-                              : openKugou,
-                        ),
                       ],
                     )
                   : songs.isEmpty
