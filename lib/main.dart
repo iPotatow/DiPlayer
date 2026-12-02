@@ -400,7 +400,7 @@ class _DeckState extends State<Deck>
           decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: surfaceOutline)),
           ),
-          child: topBar(width, keepBrand: true),
+          child: topBar(width, dashboard: true),
         ),
         Expanded(
           child: Row(
@@ -702,7 +702,7 @@ class _DeckState extends State<Deck>
     ),
   );
 
-  Widget topBar(double width, {bool keepBrand = false}) {
+  Widget topBar(double width, {bool dashboard = false}) {
     final backLabel = switch (playbackOrigin) {
       Page.library => selectedGroup ?? '曲库',
       _ => '首页',
@@ -724,32 +724,6 @@ class _DeckState extends State<Deck>
         ),
       );
     }
-    final brand = page == Page.playing && !keepBrand
-        ? returnButton
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: (width * .033).clamp(29, 44).toDouble(),
-                child: Icon(
-                  DeckIcons.record,
-                  color: accentInk,
-                  size: (width * .033).clamp(29, 44).toDouble(),
-                ),
-              ),
-              const SizedBox(width: 9),
-              Text(
-                'DiPlayer',
-                style: TextStyle(
-                  color: ink,
-                  fontSize: (width * .024).clamp(20, 36).toDouble(),
-                  fontWeight: FontWeight.w800,
-                  fontStyle: FontStyle.italic,
-                  letterSpacing: -.8,
-                ),
-              ),
-            ],
-          );
     final navigation = tabs(
       items: const {
         Page.home: '首页',
@@ -794,19 +768,11 @@ class _DeckState extends State<Deck>
               height: 52,
               child: Row(
                 children: [
-                  Expanded(
-                    child: Align(alignment: Alignment.centerLeft, child: brand),
-                  ),
+                  if (!dashboard && page == Page.playing) returnButton,
                   navigation,
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        search,
-                        Flexible(child: pick),
-                      ],
-                    ),
-                  ),
+                  const Spacer(),
+                  search,
+                  pick,
                 ],
               ),
             ),

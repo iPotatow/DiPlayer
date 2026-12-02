@@ -25,6 +25,12 @@ void main() {
     final homeTab = tester.getRect(find.widgetWithText(TextButton, '首页'));
     expect(homeTab.top, inInclusiveRange(56, 61));
     expect(homeTab.height, greaterThanOrEqualTo(46));
+    expect(homeTab.left, closeTo(38.4, .1));
+    expect(find.text('DiPlayer'), findsNothing);
+    final picker = tester.getRect(
+      find.widgetWithText(OutlinedButton, '选择音乐目录'),
+    );
+    expect(picker.right, closeTo(1241.6, .1));
     tester.view.physicalSize = const Size(1920, 900);
     tester.view.padding = const FakeViewPadding();
     await tester.pump();
