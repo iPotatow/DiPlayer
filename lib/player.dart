@@ -14,23 +14,18 @@ class Track {
       artist = data['artist'] as String,
       folder = data['folder'] as String,
       fileName = data['file'] as String? ?? '',
-      album = data['album'] as String? ?? '',
-      albumArtist = data['albumArtist'] as String? ?? '',
-      disc = data['disc'] as int? ?? 0,
-      number = data['track'] as int? ?? 0,
       duration = data['ms'] as int,
       hasLyrics = data['lyrics'] == true;
 
   final String id, title, artist, folder;
-  final String fileName, album, albumArtist;
-  final int duration, disc, number;
+  final String fileName;
+  final int duration;
   final bool hasLyrics;
   late final _searchText = [
     title,
     artist,
     fileName,
     folder,
-    album,
   ].join(' ').toLowerCase();
   late final _pinyin = _hanRuns
       .allMatches(_searchText)
@@ -51,26 +46,9 @@ class Track {
   bool matchesSearch(String term) =>
       _searchText.contains(term) ||
       _romanizedTerm.hasMatch(term) && _pinyin.contains(term);
-
-  late final albumKey = _albumKey();
-  late final albumDisc = disc == 0
-      ? int.tryParse(_discFolder.firstMatch(folder)?.group(1) ?? '') ?? 1
-      : disc;
-
-  String _albumKey() {
-    final folderGroup = folder.replaceFirst(_discFolder, '');
-    final group = albumArtist.isEmpty ? folderGroup : albumArtist;
-    return album.isEmpty ? 'folder:$folder' : 'album:$group\u0000$album';
-  }
-
-  String get albumTitle => album.isEmpty ? folder.split('/').last : album;
 }
 
 final _naturalPart = RegExp(r'\d+|\D+');
-final _discFolder = RegExp(
-  r'(?:^|/)(?:cd|disc|disk)\s*(\d+)$',
-  caseSensitive: false,
-);
 final _hanRuns = RegExp(r'[\u3400-\u9fff]+');
 final _romanizedTerm = RegExp(r'^[a-z]+$');
 

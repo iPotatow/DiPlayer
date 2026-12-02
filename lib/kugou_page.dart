@@ -55,7 +55,7 @@ class _KugouFrame extends StatelessWidget {
             ...actions,
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
         Expanded(child: child),
       ],
     );
@@ -270,12 +270,14 @@ class _KugouPageState extends State<KugouPage> {
                   ),
                 Expanded(
                   child: ReliefPanel(
+                    raised: false,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: _PagedList<KugouPlaylist>(
                       fetch: (page) => _api.playlists(session, page),
                       empty: '这个账号暂无歌单。',
                       tile: (playlist) => ListTile(
                         minTileHeight: 64,
-                        leading: const Icon(DeckIcons.queue, color: accentInk),
+                        leading: libraryGroupIcon(DeckIcons.queue),
                         title: heading(playlist.name, size: 19),
                         subtitle: playlist.count == null
                             ? null
@@ -305,7 +307,7 @@ class _KugouPageState extends State<KugouPage> {
         padding: const EdgeInsets.all(12),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 510),
-          child: ReliefPanel(
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -322,8 +324,8 @@ class _KugouPageState extends State<KugouPage> {
                   '连接酷狗账号',
                   style: TextStyle(
                     color: ink,
-                    fontSize: 25,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
                 if (qr != null)
@@ -637,6 +639,14 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         title: widget.playlist.name,
         embedded: widget.embedded,
         canGoBack: !_busy && !_sourceBusy,
+        actions: [
+          if (!_busy)
+            FilledButton.icon(
+              onPressed: canDownload ? _confirmBatch : null,
+              icon: const Icon(Icons.download_for_offline_outlined),
+              label: const Text('下载歌单'),
+            ),
+        ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -645,19 +655,14 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  Row(
                     children: [
-                      Text(
-                        _sourceBusy
-                            ? '正在准备洛雪音源…'
-                            : _source?.name ?? '当前没有可用的洛雪音源。',
-                        style: const TextStyle(
-                          color: ink,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: heading(
+                          _sourceBusy
+                              ? '正在准备洛雪音源…'
+                              : _source?.name ?? '当前没有可用的洛雪音源。',
+                          size: 17,
                         ),
                       ),
                       OutlinedButton(
@@ -666,6 +671,12 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                             : () => _loadSource(pick: true),
                         child: Text(_source == null ? '导入音源' : '更换音源'),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: heading(_quality.label, size: 17)),
                       PopupMenuButton<KugouDownloadQuality>(
                         tooltip: '下载音质',
                         enabled: canDownload,
@@ -687,37 +698,15 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                             border: Border.all(color: line),
                             borderRadius: BorderRadius.circular(24),
                           ),
-                          child: Row(
+                          child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                _quality.label,
-                                style: const TextStyle(color: ink),
-                              ),
-                              const Icon(Icons.arrow_drop_down),
+                              Text('选择音质'),
+                              Icon(Icons.arrow_drop_down),
                             ],
                           ),
                         ),
                       ),
-                      if (_busy)
-                        OutlinedButton(
-                          onPressed: _batch && !_stop
-                              ? () => setState(() => _stop = true)
-                              : null,
-                          child: Text(
-                            _stop
-                                ? '正在停止…'
-                                : _batch
-                                ? '当前曲目完成后停止'
-                                : '正在下载…',
-                          ),
-                        )
-                      else
-                        FilledButton.icon(
-                          onPressed: canDownload ? _confirmBatch : null,
-                          icon: const Icon(Icons.download_for_offline_outlined),
-                          label: const Text('下载歌单'),
-                        ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -729,7 +718,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                     const SizedBox(height: 10),
                     const LinearProgressIndicator(),
                   ],
-                  if (_message != null || hasFailures)
+                  if (_message != null || hasFailures || _busy)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Row(
@@ -746,6 +735,19 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                               ),
                             ),
                           ),
+                          if (_busy)
+                            OutlinedButton(
+                              onPressed: _batch && !_stop
+                                  ? () => setState(() => _stop = true)
+                                  : null,
+                              child: Text(
+                                _stop
+                                    ? '正在停止…'
+                                    : _batch
+                                    ? '当前曲目完成后停止'
+                                    : '正在下载…',
+                              ),
+                            ),
                           if (hasFailures && !_busy)
                             TextButton(
                               onPressed: _showFailures,
@@ -760,6 +762,8 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
             const SizedBox(height: 12),
             Expanded(
               child: ReliefPanel(
+                raised: false,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: _PagedList<KugouSong>(
                   fetch: _fetch,
                   empty: '这份歌单暂无曲目。',

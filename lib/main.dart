@@ -13,17 +13,11 @@ import 'relief_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  unawaited(
-    SystemChrome.setEnabledSystemUIMode(
-      SystemUiMode.manual,
-      overlays: SystemUiOverlay.values,
-    ),
-  );
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
-      statusBarColor: const Color(0xff242621),
+      statusBarColor: Color(0xff1e2120),
       statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: const Color(0xff242621),
+      systemNavigationBarColor: Color(0xff080a0c),
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
@@ -48,6 +42,26 @@ class DiPlayer extends StatelessWidget {
           ),
       scaffoldBackgroundColor: Colors.transparent,
       dividerColor: line,
+      dialogTheme: const DialogThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        constraints: BoxConstraints(minWidth: 280, maxWidth: 466),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+        ),
+        titleTextStyle: TextStyle(
+          color: ink,
+          fontSize: 24,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      popupMenuTheme: const PopupMenuThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(16)),
+        ),
+      ),
       sliderTheme: const SliderThemeData(
         activeTrackColor: accent,
         inactiveTrackColor: Color(0xffc7c7cc),
@@ -85,7 +99,6 @@ enum LibraryTab {
   folders('文件夹'),
   songs('全部歌曲'),
   artists('歌手'),
-  albums('专辑'),
   saved('收藏与歌单');
 
   const LibraryTab(this.label);
@@ -378,8 +391,9 @@ class _DeckState extends State<Deck>
   }
 
   Widget wideDeck(Track? current, double width) {
-    final playerWidth = (width * .315).clamp(282.0, 440.0).toDouble();
+    final playerWidth = width * (570 / 1920);
     final panelWidth = width - playerWidth - 1;
+    final queueWidth = math.min(panelWidth, width * (670 / 1920));
     return Column(
       children: [
         DecoratedBox(
@@ -455,19 +469,33 @@ class _DeckState extends State<Deck>
                       if (queueOpen || !drawer.isDismissed)
                         AnimatedBuilder(
                           animation: drawer,
-                          child: DeckPage(
-                            child: queuePanel(
-                              panelWidth.clamp(0.0, 1160.0),
-                              openLyrics: false,
-                            ),
-                          ),
-                          builder: (context, child) => Transform.translate(
-                            offset: Offset(
-                              (1 - drawer.value.clamp(0.0, 1.0)) * panelWidth,
-                              0,
-                            ),
-                            child: child,
-                          ),
+                          child: queuePanel(queueWidth, openLyrics: false),
+                          builder: (context, child) {
+                            final amount = drawer.value.clamp(0.0, 1.0);
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                GestureDetector(
+                                  onTap: () => setQueue(false),
+                                  child: ColoredBox(
+                                    color: const Color(
+                                      0xff25202f,
+                                    ).withValues(alpha: amount * .13),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Transform.translate(
+                                    offset: Offset(
+                                      reduced ? 0 : (1 - amount) * queueWidth,
+                                      0,
+                                    ),
+                                    child: child,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                     ],
                   ),
@@ -482,8 +510,25 @@ class _DeckState extends State<Deck>
 
   Widget residentPlayer(Track? current) => LayoutBuilder(
     builder: (context, bounds) {
-      final ready = current != null && player.available;
-      final side = math.min(bounds.maxWidth - 56, bounds.maxHeight * .47);
+      if (current == null) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              libraryGroupIcon(DeckIcons.record),
+              const SizedBox(height: 12),
+              heading('暂无播放', size: 26),
+              const SizedBox(height: 6),
+              const Text('从本地曲库选择一首歌', style: TextStyle(color: muted)),
+            ],
+          ),
+        );
+      }
+      final ready = player.available;
+      final side = math.min(
+        bounds.maxWidth - 48,
+        (bounds.maxHeight - (ready ? 246 : 276)).clamp(96.0, 216.0),
+      );
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -492,25 +537,19 @@ class _DeckState extends State<Deck>
             children: [
               SizedBox.square(
                 dimension: side,
-                child: ReliefPanel(
-                  radius: 20,
-                  child: current == null
-                      ? const Center(
-                          child: Icon(DeckIcons.record, color: muted, size: 42),
-                        )
-                      : Semantics(
-                          button: true,
-                          label: '打开正在播放',
-                          child: InkWell(
-                            onTap: () => navigate(Page.playing),
-                            child: cover(current, radius: 20),
-                          ),
-                        ),
+                child: Semantics(
+                  button: true,
+                  label: '打开正在播放',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => navigate(Page.playing),
+                    child: cover(current, radius: 20),
+                  ),
                 ),
               ),
               const SizedBox(height: 22),
-              heading(current?.title ?? '尚未播放', size: 29),
-              if (current != null && current.artist.isNotEmpty)
+              heading(current.title, size: 28),
+              if (current.artist.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 5),
                   child: Text(
@@ -530,16 +569,16 @@ class _DeckState extends State<Deck>
                   ),
                 ),
               const SizedBox(height: 12),
-              Progress(player, key: ValueKey(current?.id), straight: true),
+              Progress(player, key: ValueKey(current.id), straight: true),
               const SizedBox(height: 8),
-              transport(gap: 18, size: 64, enabled: ready),
+              transport(gap: 18, size: 61, enabled: ready),
               const SizedBox(height: 14),
               Wrap(
                 alignment: WrapAlignment.center,
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  queueButton(false, enabled: current != null),
+                  queueButton(false),
                   playbackModeButton(labeled: true),
                 ],
               ),
@@ -555,13 +594,22 @@ class _DeckState extends State<Deck>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        deckSectionHeading(hasLyrics ? '同步歌词' : '播放详情', DeckIcons.playCircle),
+        Row(
+          children: [
+            Expanded(child: deckSectionHeading('正在播放', DeckIcons.playCircle)),
+            if (hasLyrics)
+              OutlinedButton.icon(
+                onPressed: () => setQueue(true),
+                icon: const Icon(DeckIcons.queue),
+                label: const Text('查看队列'),
+              ),
+          ],
+        ),
         const SizedBox(height: 16),
         Flexible(
           fit: hasLyrics ? FlexFit.tight : FlexFit.loose,
-          child: ReliefPanel(
-            raised: false,
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: current == null
                 ? Center(
                     heightFactor: 1,
@@ -573,7 +621,7 @@ class _DeckState extends State<Deck>
                     ),
                   )
                 : hasLyrics
-                ? LyricsView(player, key: ValueKey(current.id))
+                ? LyricsView(player, centered: true, key: ValueKey(current.id))
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -630,7 +678,7 @@ class _DeckState extends State<Deck>
                   horizontal: (width * .021).clamp(13, 34).toDouble(),
                 ),
                 textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontSize: (width * .018).clamp(15, 24).toDouble(),
+                  fontSize: (width * .018).clamp(15, 21).toDouble(),
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -708,7 +756,7 @@ class _DeckState extends State<Deck>
         Page.library: '本地曲库',
         Page.playing: '正在播放',
       },
-      value: page,
+      value: page == Page.search ? searchOrigin : page,
       onSelected: navigate,
       width: width,
     );
@@ -785,27 +833,22 @@ class _DeckState extends State<Deck>
         if (player.loading && player.tracks.isNotEmpty || player.error != null)
           scanStatus(),
         if (player.tracks.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => openSaved('favorites'),
-                icon: const Icon(Icons.favorite_border_rounded),
-                label: const Text('我的收藏'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => openSaved('recent'),
-                icon: const Icon(Icons.history_rounded),
-                label: const Text('最近播放'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => navigate(Page.library, tab: LibraryTab.saved),
-                icon: const Icon(Icons.playlist_play_rounded),
-                label: const Text('我的歌单'),
-              ),
-            ],
-          ),
+          panelWidth == null
+              ? Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: homeShortcuts(wide: false),
+                )
+              : Row(
+                  children: [
+                    for (final (i, shortcut) in homeShortcuts(
+                      wide: true,
+                    ).indexed) ...[
+                      if (i > 0) const SizedBox(width: 10),
+                      Expanded(child: shortcut),
+                    ],
+                  ],
+                ),
         const SizedBox(height: 20),
         Row(
           children: [
@@ -848,6 +891,45 @@ class _DeckState extends State<Deck>
           ),
       ],
     );
+  }
+
+  List<Widget> homeShortcuts({required bool wide}) {
+    final shortcuts = [
+      ('我的收藏', Icons.favorite_border_rounded, () => openSaved('favorites')),
+      ('最近播放', Icons.history_rounded, () => openSaved('recent')),
+      (
+        '我的歌单',
+        Icons.playlist_play_rounded,
+        () => navigate(Page.library, tab: LibraryTab.saved),
+      ),
+    ];
+    return [
+      for (final (label, icon, open) in shortcuts)
+        if (wide)
+          ReliefPanel(
+            raised: false,
+            radius: 16,
+            child: InkWell(
+              onTap: open,
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(
+                  children: [
+                    libraryGroupIcon(icon),
+                    const SizedBox(width: 10),
+                    Flexible(child: heading(label, size: 17)),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: open,
+            icon: Icon(icon),
+            label: Text(label),
+          ),
+    ];
   }
 
   Widget libraryState(
@@ -908,7 +990,9 @@ class _DeckState extends State<Deck>
                         player.send(retry || error != null ? 'scan' : 'pick'),
                     child: Text(
                       error != null
-                          ? '重试'
+                          ? player.source.isNotEmpty && !player.available
+                                ? '重新扫描'
+                                : '重试'
                           : retry
                           ? '重新扫描'
                           : '选择音乐目录',
@@ -956,18 +1040,23 @@ class _DeckState extends State<Deck>
 
   Widget emptyLibrary({bool dashboard = false}) {
     final error = player.error;
-    if (error != null)
-      return libraryState('无法读取音乐目录', error: error, dashboard: dashboard);
+    if (error != null) {
+      return libraryState(
+        player.source.isNotEmpty && !player.available ? '音乐目录已断开' : '无法读取音乐目录',
+        error: error,
+        dashboard: dashboard,
+      );
+    }
     if (player.scanCancelled)
       return libraryState('已取消扫描', retry: true, dashboard: dashboard);
     return player.source.isEmpty
         ? libraryState(
-            '还没有音乐',
-            description: '插入 U 盘后，选择存放歌曲的文件夹。',
+            '选择音乐目录',
+            description: '插入 U 盘，授权音乐文件夹后即可浏览本地曲库。',
             dashboard: dashboard,
           )
         : libraryState(
-            '没有找到音乐',
+            '此目录没有可播放歌曲',
             description: '确认「${player.source}」中已有音乐文件，再重新扫描或选择其他目录。',
             retry: true,
             dashboard: dashboard,
@@ -1021,20 +1110,6 @@ class _DeckState extends State<Deck>
     ),
   );
 
-  int _albumTrackOrder(Track a, Track b) {
-    final disc = a.albumDisc.compareTo(b.albumDisc);
-    if (disc != 0) return disc;
-    if (a.number == 0 && b.number != 0) return 1;
-    if (b.number == 0 && a.number != 0) return -1;
-    final number = a.number.compareTo(b.number);
-    return number != 0
-        ? number
-        : naturalCompare(
-            a.fileName.isEmpty ? a.title : a.fileName,
-            b.fileName.isEmpty ? b.title : b.fileName,
-          );
-  }
-
   Widget searchPage({bool wide = false}) {
     final results = player.search(searchInput.text);
     final hasQuery = searchInput.text.trim().isNotEmpty;
@@ -1052,10 +1127,16 @@ class _DeckState extends State<Deck>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (wide && MediaQuery.viewInsetsOf(context).bottom == 0) ...[
+              deckSectionHeading('搜索本地曲库', Icons.search_rounded),
+              const SizedBox(height: 14),
+            ],
             Align(
               alignment: Alignment.centerLeft,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
+                constraints: BoxConstraints(
+                  maxWidth: wide ? bounds.maxWidth : 680,
+                ),
                 child: Row(
                   children: [
                     IconButton(
@@ -1073,7 +1154,7 @@ class _DeckState extends State<Deck>
                         textInputAction: TextInputAction.search,
                         decoration: InputDecoration(
                           labelText: '搜索本地音乐',
-                          hintText: '歌名、歌手、专辑、文件或拼音',
+                          hintText: '歌名、歌手、文件或拼音',
                           filled: true,
                           fillColor: surface,
                           border: const OutlineInputBorder(),
@@ -1112,8 +1193,8 @@ class _DeckState extends State<Deck>
                     ? Center(
                         child: DeckStatus(
                           message: hasQuery
-                              ? '没有找到符合条件的歌曲。试试歌名、歌手、专辑或拼音。'
-                              : '输入歌名、歌手、专辑或拼音来查找歌曲。',
+                              ? '没有找到符合条件的歌曲。试试歌名、歌手、文件或拼音。'
+                              : '输入歌名、歌手、文件或拼音来查找歌曲。',
                         ),
                       )
                     : ListView.separated(
@@ -1254,18 +1335,24 @@ class _DeckState extends State<Deck>
           const SizedBox(height: 8),
           Expanded(
             child: ReliefPanel(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              raised: panelWidth == null,
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: selection == null
                   ? ListView(
                       children: [
                         ListTile(
-                          leading: const Icon(Icons.favorite_border_rounded),
+                          minTileHeight: 64,
+                          leading: libraryGroupIcon(
+                            Icons.favorite_border_rounded,
+                          ),
                           title: const Text('我的收藏'),
                           trailing: Text('${player.favorites.length} 首'),
                           onTap: () => openSaved('favorites'),
                         ),
                         ListTile(
-                          leading: const Icon(Icons.history_rounded),
+                          minTileHeight: 64,
+                          leading: libraryGroupIcon(Icons.history_rounded),
                           title: const Text('最近播放'),
                           trailing: Text('${player.recent.length} 首'),
                           onTap: () => openSaved('recent'),
@@ -1281,7 +1368,10 @@ class _DeckState extends State<Deck>
                           ),
                         for (final item in player.playlists)
                           ListTile(
-                            leading: const Icon(Icons.playlist_play_rounded),
+                            minTileHeight: 64,
+                            leading: libraryGroupIcon(
+                              Icons.playlist_play_rounded,
+                            ),
                             title: heading(item.name, size: 20),
                             trailing: Text('${item.ids.length} 首'),
                             onTap: () => openSaved(item.id),
@@ -1292,7 +1382,8 @@ class _DeckState extends State<Deck>
                           child: heading('在线歌单', size: 18),
                         ),
                         ListTile(
-                          leading: const Icon(Icons.queue_music_rounded),
+                          minTileHeight: 64,
+                          leading: libraryGroupIcon(DeckIcons.queue),
                           title: const Text('我的酷狗歌单'),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: panelWidth == null
@@ -1363,7 +1454,6 @@ class _DeckState extends State<Deck>
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        constraints: const BoxConstraints(minWidth: 360, maxWidth: 520),
         title: Text(title),
         content: Form(
           key: form,
@@ -1430,6 +1520,12 @@ class _DeckState extends State<Deck>
     } else if (await confirm('删除「${playlist.name}」？', '删除') && mounted) {
       player.deletePlaylist(playlist);
       setState(() => selectedGroup = null);
+    }
+  }
+
+  Future<void> clearUpcoming() async {
+    if (await confirm('清空待播歌曲？', '清空') && mounted) {
+      player.clearUpcoming();
     }
   }
 
@@ -1584,27 +1680,21 @@ class _DeckState extends State<Deck>
       if (player.tracks.isEmpty) return emptyLibrary();
     }
     final byArtist = libraryTab == LibraryTab.artists;
-    final byAlbum = libraryTab == LibraryTab.albums;
     final groupName = selectedGroup;
     final groups = <String, List<Track>>{};
     if (libraryTab != LibraryTab.songs) {
       for (final track in player.tracks) {
         final artist = track.artist.trim();
-        final name = byAlbum
-            ? track.albumKey
-            : byArtist
+        final name = byArtist
             ? (artist.isEmpty ? '未知歌手' : artist)
             : track.folder;
         (groups[name] ??= []).add(track);
       }
     }
     final group = groupName == null ? player.tracks : groups[groupName] ?? [];
-    if (byAlbum && groupName != null) group.sort(_albumTrackOrder);
     final entries = groups.entries.toList();
-    String groupTitle(MapEntry<String, List<Track>> entry) =>
-        byAlbum ? entry.value.first.albumTitle : entry.key;
-    if (byArtist || byAlbum) {
-      entries.sort((a, b) => naturalCompare(groupTitle(a), groupTitle(b)));
+    if (byArtist) {
+      entries.sort((a, b) => naturalCompare(a.key, b.key));
     }
     final width = panelWidth ?? MediaQuery.sizeOf(context).width;
     final compact = MediaQuery.sizeOf(context).height <= 450;
@@ -1702,12 +1792,7 @@ class _DeckState extends State<Deck>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      heading(
-                        byAlbum && group.isNotEmpty
-                            ? group.first.albumTitle
-                            : groupName,
-                        size: compact ? 21 : 30,
-                      ),
+                      heading(groupName, size: compact ? 21 : 30),
                       Text(
                         '${group.length} 首歌曲',
                         style: const TextStyle(color: muted),
@@ -1769,7 +1854,7 @@ class _DeckState extends State<Deck>
                   itemCount: entries.length,
                   itemBuilder: (_, i) {
                     final entry = entries[i];
-                    final name = groupTitle(entry);
+                    final name = entry.key;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 9),
                       child: ListTile(
@@ -1780,17 +1865,11 @@ class _DeckState extends State<Deck>
                                 child: cover(entry.value.first),
                               )
                             : libraryGroupIcon(
-                                byArtist
-                                    ? DeckIcons.artist
-                                    : byAlbum
-                                    ? DeckIcons.record
-                                    : DeckIcons.folder,
+                                byArtist ? DeckIcons.artist : DeckIcons.folder,
                               ),
-                        title: heading(name, size: 23),
+                        title: heading(name, size: 20),
                         subtitle: Text(
-                          byAlbum && entry.value.first.albumArtist.isNotEmpty
-                              ? '${entry.value.first.albumArtist} · ${entry.value.length} 首歌曲'
-                              : '${entry.value.length} 首歌曲',
+                          '${entry.value.length} 首歌曲',
                           style: const TextStyle(color: muted),
                         ),
                         trailing: const Icon(DeckIcons.chevron),
@@ -2055,11 +2134,12 @@ class _DeckState extends State<Deck>
   Widget queuePanel(double width, {bool openLyrics = true}) {
     final queue = player.queue;
     final current = queue.indexWhere((track) => track.id == player.id);
-    final upcomingCount = queue.length - current - 1;
+    final upcomingCount = math.max(0, queue.length - current - 1);
     return SizedBox(
       width: width,
       child: ReliefPanel(
-        radius: 22,
+        radius: openLyrics ? 22 : 0,
+        raised: openLyrics,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Column(
           children: [
@@ -2097,14 +2177,10 @@ class _DeckState extends State<Deck>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (openLyrics) playbackModeButton(),
-                    if (upcomingCount > 0)
+                    if (openLyrics && upcomingCount > 0)
                       IconButton(
                         tooltip: '清空待播',
-                        onPressed: () async {
-                          if (await confirm('清空待播歌曲？', '清空') && mounted) {
-                            player.clearUpcoming();
-                          }
-                        },
+                        onPressed: clearUpcoming,
                         icon: const Icon(Icons.playlist_remove_rounded),
                       ),
                     IconButton(
@@ -2197,6 +2273,20 @@ class _DeckState extends State<Deck>
                       },
                     ),
             ),
+            if (!openLyrics && upcomingCount > 0) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 8, 8),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed: clearUpcoming,
+                    icon: const Icon(Icons.playlist_remove_rounded),
+                    label: const Text('清空待播'),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -2496,8 +2586,9 @@ class _ProgressState extends State<Progress> {
 }
 
 class LyricsView extends StatefulWidget {
-  const LyricsView(this.player, {super.key});
+  const LyricsView(this.player, {this.centered = false, super.key});
   final Player player;
+  final bool centered;
 
   @override
   State<LyricsView> createState() => _LyricsViewState();
@@ -2572,7 +2663,9 @@ class _LyricsViewState extends State<LyricsView> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: widget.centered
+                  ? Alignment.center
+                  : Alignment.centerLeft,
               child: AnimatedDefaultTextStyle(
                 duration: reduced
                     ? Duration.zero
@@ -2580,11 +2673,16 @@ class _LyricsViewState extends State<LyricsView> {
                 style: TextStyle(
                   color: i == active ? accentInk : muted,
                   fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily,
-                  fontSize: lyricSize,
+                  fontSize: widget.centered && i != active
+                      ? lyricSize * .76
+                      : lyricSize,
                   fontWeight: i == active ? FontWeight.w800 : FontWeight.w500,
                 ),
                 child: Text(
                   widget.player.lyrics[i].text,
+                  textAlign: widget.centered
+                      ? TextAlign.center
+                      : TextAlign.start,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),

@@ -1,8 +1,8 @@
 <resources>
     <style name="PlayerTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowFullscreen">false</item>
-        <item name="android:windowBackground">#F9F5EF</item>
-        <item name="android:statusBarColor">#242621</item>
-        <item name="android:navigationBarColor">#242621</item>
+        <item name="android:windowBackground">#F4F5FA</item>
+        <item name="android:statusBarColor">#1E2120</item>
+        <item name="android:navigationBarColor">#080A0C</item>
     </style>
 </resources>

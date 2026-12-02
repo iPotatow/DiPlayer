@@ -19,6 +19,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.KeyEvent;
 import android.view.WindowInsets;
@@ -32,6 +33,10 @@ public class PlayerActivity extends FlutterActivity {
     private static final int PICK_LIBRARY = 1;
     private static final int PICK_DOWNLOAD_USB = 2;
     private static final String DOWNLOAD_TREE = "kugouUsbTree";
+    private static final int CAR_DISPLAY_WIDTH = 1920;
+    private static final int CAR_DISPLAY_HEIGHT = 1080;
+    private static final int CAR_STATUS_BAR = 84;
+    private static final int CAR_NAVIGATION_BAR = 96;
     private MethodChannel downloadChannel;
     private LxSourceRuntime lxSource;
     private MethodChannel.Result pendingDownloadPicker;
@@ -74,7 +79,7 @@ public class PlayerActivity extends FlutterActivity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         showSystemBars();
-        applyRemainingStatusBarInset();
+        applyRemainingSystemBarInsets();
         clock.post(tick);
         IntentFilter media = new IntentFilter();
         media.addAction(Intent.ACTION_MEDIA_MOUNTED);
@@ -110,30 +115,50 @@ public class PlayerActivity extends FlutterActivity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
     }
 
-    private void applyRemainingStatusBarInset() {
+    private void applyRemainingSystemBarInsets() {
         View content = findViewById(FLUTTER_VIEW_ID);
         if (content == null) return;
         content.setOnApplyWindowInsetsListener((view, insets) -> {
             if (!view.isLaidOut()) return view.onApplyWindowInsets(insets);
-            Rect visible = new Rect();
             int[] location = new int[2];
-            view.getWindowVisibleDisplayFrame(visible);
             view.getLocationOnScreen(location);
+            Rect visible = new Rect();
+            view.getWindowVisibleDisplayFrame(visible);
             if (visible.isEmpty()) return view.onApplyWindowInsets(insets);
 
-            // A fitted car window may already begin below the status bar.
-            int overlap = Math.max(0, visible.top - location[1]);
+            DisplayMetrics display = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(display);
+            boolean measuredCarDisplay = display.widthPixels == CAR_DISPLAY_WIDTH
+                    && display.heightPixels == CAR_DISPLAY_HEIGHT;
+            // DiLink can position the Flutter window inside a bar and still report the full inset.
+            // Its measured app area is [84, 984) in physical display coordinates.
+            int contentTop = measuredCarDisplay ? CAR_STATUS_BAR : visible.top;
+            int contentBottom = CAR_DISPLAY_HEIGHT - CAR_NAVIGATION_BAR;
+            int remainingTop = Math.max(0, contentTop - location[1]);
+            int remainingBottom = Math.max(0, location[1] + view.getHeight() - contentBottom);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                int type = WindowInsets.Type.statusBars();
-                Insets status = insets.getInsets(type);
-                if (overlap < status.top) {
-                    insets = new WindowInsets.Builder(insets)
-                            .setInsets(type, Insets.of(status.left, overlap, status.right, status.bottom))
-                            .build();
+                int statusType = WindowInsets.Type.statusBars();
+                Insets status = insets.getInsets(statusType);
+                WindowInsets.Builder builder = new WindowInsets.Builder(insets).setInsets(
+                        statusType, Insets.of(status.left,
+                                measuredCarDisplay ? remainingTop : Math.min(remainingTop, status.top),
+                                status.right, status.bottom));
+                if (measuredCarDisplay) {
+                    int navigationType = WindowInsets.Type.navigationBars();
+                    Insets navigation = insets.getInsets(navigationType);
+                    builder.setInsets(navigationType, Insets.of(navigation.left, navigation.top,
+                            navigation.right, remainingBottom));
                 }
-            } else if (overlap < insets.getSystemWindowInsetTop()) {
+                insets = builder.build();
+            } else {
+                int reportedTop = insets.getSystemWindowInsetTop();
+                int reportedBottom = insets.getSystemWindowInsetBottom();
+                // Legacy Flutter receives the keyboard via the same bottom inset as the system bars.
+                int bottom = measuredCarDisplay && reportedBottom <= CAR_NAVIGATION_BAR
+                        ? remainingBottom : reportedBottom;
                 insets = insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(),
-                        overlap, insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                        measuredCarDisplay ? remainingTop : Math.min(remainingTop, reportedTop),
+                        insets.getSystemWindowInsetRight(), bottom);
             }
             return view.onApplyWindowInsets(insets);
         });

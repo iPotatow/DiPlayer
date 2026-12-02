@@ -40,7 +40,7 @@ final class UsbLibrary {
             DocumentsContract.Document.COLUMN_SIZE
     };
     private static final String[] TAG_FIELDS = {
-            "title", "artist", "album", "albumArtist", "disc", "track", "ms", "tagsRead"
+            "title", "artist", "ms", "tagsRead"
     };
 
     interface Progress {
@@ -78,10 +78,6 @@ final class UsbLibrary {
                         .put("artist", row.getString("artist"))
                         .put("folder", row.optString("folder"))
                         .put("file", row.optString("file"))
-                        .put("album", row.optString("album"))
-                        .put("albumArtist", row.optString("albumArtist"))
-                        .put("disc", row.optInt("disc"))
-                        .put("track", row.optInt("track"))
                         .put("ms", row.optLong("ms"))
                         .put("lyrics", row.has("lrc")));
             }
@@ -258,10 +254,6 @@ final class UsbLibrary {
             reader.setDataSource(context, uri);
             row.put("title", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE), fallbackTitle))
                     .put("artist", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST), fallbackArtist))
-                    .put("album", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM), ""))
-                    .put("albumArtist", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST), ""))
-                    .put("disc", tagNumber(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)))
-                    .put("track", tagNumber(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)))
                     .put("ms", Math.max(0, tagNumber(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION))))
                     .put("tagsRead", true);
         } catch (RuntimeException ignored) {

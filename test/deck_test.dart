@@ -11,9 +11,9 @@ void main() {
   testWidgets('Wide navigation starts just below the top safe area', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 720);
-    tester.view.devicePixelRatio = 1;
-    tester.view.padding = const FakeViewPadding(top: 32, bottom: 40);
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    tester.view.padding = const FakeViewPadding(top: 84, bottom: 96);
     addTearDown(tester.view.reset);
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
@@ -23,8 +23,15 @@ void main() {
     await tester.pump();
 
     final homeTab = tester.getRect(find.widgetWithText(TextButton, '首页'));
-    expect(homeTab.top, inInclusiveRange(32, 37));
+    expect(homeTab.top, inInclusiveRange(56, 61));
     expect(homeTab.height, greaterThanOrEqualTo(46));
+    tester.view.physicalSize = const Size(1920, 900);
+    tester.view.padding = const FakeViewPadding();
+    await tester.pump();
+    expect(
+      tester.getRect(find.widgetWithText(TextButton, '首页')).top,
+      inInclusiveRange(0, 5),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -39,15 +46,17 @@ void main() {
   for (final (size, reduced) in [
     (const Size(640, 360), true),
     (const Size(800, 420), false),
-    (const Size(1280, 720), false),
+    (const Size(1920, 1080), false),
   ]) {
     final wide = size.width >= 900;
     testWidgets(
       'Restores the queue and closes it by touch and back at $size, reduced=$reduced',
       (tester) async {
         tester.view.physicalSize = size;
-        tester.view.padding = const FakeViewPadding(top: 22, bottom: 28);
-        tester.view.devicePixelRatio = 1;
+        tester.view.padding = wide
+            ? const FakeViewPadding(top: 84, bottom: 96)
+            : const FakeViewPadding(top: 22, bottom: 28);
+        tester.view.devicePixelRatio = wide ? 1.5 : 1;
         tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
             FakeAccessibilityFeatures(disableAnimations: reduced);
         addTearDown(tester.view.reset);
@@ -142,17 +151,20 @@ void main() {
         }
 
         if (wide) {
+          final queueButton = find.widgetWithText(OutlinedButton, '播放队列');
+          expect(tester.getRect(queueButton).bottom * 1.5, lessThan(984));
+          expect(queueButton.hitTestable(), findsOneWidget);
           await tester.tap(find.text('文件夹 A').hitTestable());
           await tester.pumpAndSettle();
           final play = find.byTooltip('播放');
-          expect(tester.getCenter(play).dx, lessThan(size.width / 3));
+          expect(tester.getCenter(play).dx, lessThan(size.width / 1.5 / 3));
           final song = find.byKey(const ValueKey('a')).hitTestable();
           final folderPosition = tester.getTopLeft(song);
 
           await tester.tap(find.text('播放队列'));
           await tester.pumpAndSettle();
           final close = find.byTooltip('关闭播放队列');
-          expect(tester.getCenter(close).dx, greaterThan(size.width / 3));
+          expect(tester.getCenter(close).dx, greaterThan(size.width / 1.5 / 3));
           expect(play.hitTestable(), findsOneWidget);
           await tester.tap(close);
           await tester.pumpAndSettle();

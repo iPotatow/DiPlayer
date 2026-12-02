@@ -13,7 +13,7 @@ const songs = [
     'artist': '海岸',
     'folder': '音乐/专辑/CD1',
     'file': '02-track.flac',
-    'album': '专辑',
+    'album': '旧元数据专属名称',
     'albumArtist': '海岸',
     'disc': 1,
     'track': 2,
@@ -25,7 +25,7 @@ const songs = [
     'artist': '海岸',
     'folder': '音乐/专辑/CD1',
     'file': '10-track.flac',
-    'album': '专辑',
+    'album': '旧元数据专属名称',
     'albumArtist': '海岸',
     'disc': 1,
     'track': 10,
@@ -37,7 +37,7 @@ const songs = [
     'artist': '晚风',
     'folder': '音乐/专辑/CD2',
     'file': '01-drive.flac',
-    'album': '专辑',
+    'album': '旧元数据专属名称',
     'albumArtist': '海岸',
     'disc': 2,
     'track': 1,
@@ -225,6 +225,7 @@ void main() {
       expect(player.search('海岸 10-track').single.id, 'b');
       expect(player.search('gonglu').single.id, 'c');
       expect(player.search('gl').single.id, 'c');
+      expect(player.search('旧元数据专属名称'), isEmpty);
       await host.emit('mediaPlaySearch', 'gonglu');
       expect(player.track?.id, 'c');
       final playlist = player.playlists.single;
@@ -288,16 +289,8 @@ void main() {
       expect(find.text('公路'), findsOneWidget);
       await tester.tap(find.byTooltip('返回收藏与歌单'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, '专辑'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, '专辑'));
-      await tester.pumpAndSettle();
-      final albumRows = [
-        'a',
-        'b',
-        'c',
-      ].map((id) => tester.getTopLeft(find.byKey(ValueKey(id))).dy).toList();
-      expect(albumRows, orderedEquals([...albumRows]..sort()));
+      expect(find.widgetWithText(TextButton, '专辑'), findsNothing);
+      expect(find.widgetWithText(TextButton, '歌手'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

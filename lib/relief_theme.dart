@@ -3,22 +3,21 @@ import 'package:flutter/material.dart';
 const paper = Color(0xfff4f5fa);
 const windowBackdrop = BoxDecoration(color: paper);
 const surface = Color(0xfffbfbfe);
-const ink = Color(0xff1c1c1e);
-const muted = Color(0xff54545c);
-// Motrix dashboard upload color from hsl(243 96% 66%).
-const accent = Color(0xff5d55fc);
-const accentInk = Color(0xff4438c5);
+const ink = Color(0xff1c1e26);
+const muted = Color(0xff555a71);
+const accent = Color(0xff5a4af3);
+const accentInk = Color(0xff4938cb);
 const accentOutline = accentInk;
 const selected = Color(0xffe4e2ff);
 const highlight = Color(0xfff1f0ff);
 const line = Color(0xffd8dbe5);
-const surfaceOutline = Color(0xffe0e3ee);
+const surfaceOutline = Color(0xffdce0ed);
 
 class DeckPage extends StatelessWidget {
   const DeckPage({
     required this.child,
     this.maxWidth = 1160,
-    this.padding = const EdgeInsets.fromLTRB(24, 12, 24, 20),
+    this.padding = const EdgeInsets.fromLTRB(25, 18, 25, 20),
     super.key,
   });
 
@@ -109,9 +108,9 @@ Widget heading(String text, {double size = 24}) => Text(
 
 Widget deckSectionHeading(String label, IconData icon) => Row(
   children: [
-    Icon(icon, color: accentOutline, size: 29),
+    Icon(icon, color: accentOutline, size: 24),
     const SizedBox(width: 10),
-    Flexible(child: heading(label, size: 34)),
+    Flexible(child: heading(label, size: 29)),
   ],
 );
 
