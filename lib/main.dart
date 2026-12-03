@@ -129,6 +129,7 @@ class _DeckState extends State<Deck>
   bool get showingKugou => kugouVisible && page == Page.library;
 
   bool queueOpen = false;
+  bool playingQueueTab = false;
   double drawerDrag = 0;
   bool get reduced => MediaQuery.disableAnimationsOf(context);
   bool scanFailed = false;
@@ -721,88 +722,113 @@ class _DeckState extends State<Deck>
         ),
       );
     }
-    return Column(
-      children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(32, 24, 32, 17),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 8, 32, 14),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FilledButton.tonal(
+                onPressed: () => setState(() => playingQueueTab = false),
+                style: FilledButton.styleFrom(
+                  backgroundColor: playingQueueTab ? paper : selected,
+                  foregroundColor: ink,
+                ),
+                child: const Text('正在播放'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: () => setState(() => playingQueueTab = true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: playingQueueTab ? selected : paper,
+                  foregroundColor: ink,
+                ),
+                child: const Text('播放队列'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: player.lyrics.isNotEmpty
-                      ? LyricsView(player, key: ValueKey(current.id), car: true)
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            heading('接下来播放', size: 28),
-                            const SizedBox(height: 8),
-                            Text(
-                              current.hasLyrics ? '正在读取歌词，或歌词暂不可用' : '暂无歌词',
-                              style: const TextStyle(color: muted),
-                            ),
-                            const SizedBox(height: 8),
-                            Expanded(child: upcoming()),
-                          ],
-                        ),
-                ),
-                const VerticalDivider(width: 40, color: surfaceOutline),
-                Expanded(
+                  flex: 11,
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, area) {
-                            final size = math.min(
-                              350.0,
-                              math.min(area.maxWidth, area.maxHeight),
-                            );
-                            return Center(
-                              child: SizedBox.square(
-                                dimension: size,
-                                child: cover(
-                                  current,
-                                  radius: 17,
-                                  key: ValueKey(current.id),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      heading(current.title, size: 34),
-                      if (current.artist.isNotEmpty)
-                        Text(
-                          current.artist,
+                      heading(current.title, size: 28),
+                      Text(current.artist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: muted, fontSize: 19),
-                        ),
+                          style: const TextStyle(color: muted, fontSize: 18)),
+                      const SizedBox(height: 12),
+                      const SizedBox(width: 48, child: Divider(color: muted)),
+                      Expanded(
+                        child: playingQueueTab
+                            ? upcoming()
+                            : player.lyrics.isNotEmpty
+                                ? LyricsView(player, key: ValueKey(current.id), car: true)
+                                : const Center(child: Text('暂无歌词', style: TextStyle(color: muted))),
+                      ),
                     ],
+                  ),
+                ),
+                const SizedBox(width: 32),
+                Expanded(
+                  flex: 9,
+                  child: LayoutBuilder(
+                    builder: (context, area) {
+                      final size = math.min(area.maxWidth, area.maxHeight) * .86;
+                      return Center(
+                        child: Transform.rotate(
+                          angle: .10,
+                          child: Container(
+                            width: size,
+                            height: size,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: [
+                                BoxShadow(color: ink.withValues(alpha: .20),
+                                    blurRadius: 32, offset: const Offset(0, 16)),
+                              ],
+                            ),
+                            child: cover(current, radius: 22, key: ValueKey(current.id)),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
             ),
           ),
-        ),
-        DecoratedBox(
-          key: const ValueKey('car-full-controls'),
-          decoration: const BoxDecoration(
-            color: paper,
-            border: Border(top: BorderSide(color: surfaceOutline)),
+          const SizedBox(height: 12),
+          Row(
+            key: const ValueKey('car-full-controls'),
+            children: [
+              Expanded(child: Progress(player, key: ValueKey(current.id), straight: true, capsule: true)),
+              const SizedBox(width: 12),
+              playbackModeButton(),
+              const SizedBox(width: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(24)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(tooltip: '上一首', onPressed: player.available ? () => player.step(-1) : null, icon: const Icon(DeckIcons.prev)),
+                    carPlayButton(size: 54),
+                    IconButton(tooltip: '下一首', onPressed: player.available ? () => player.step(1) : null, icon: const Icon(DeckIcons.next)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              queueButton(true),
+            ],
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(28, 4, 28, 10),
-            child: Column(
-              children: [
-                Progress(player, key: ValueKey(current.id), straight: true),
-                carTransport(),
-              ],
-            ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -2611,11 +2637,13 @@ class Progress extends StatefulWidget {
     this.player, {
     this.compact = false,
     this.straight = false,
+    this.capsule = false,
     super.key,
   });
   final Player player;
   final bool compact;
   final bool straight;
+  final bool capsule;
 
   @override
   State<Progress> createState() => _ProgressState();
@@ -2677,6 +2705,48 @@ class _ProgressState extends State<Progress> {
             }
           : null,
     );
+    if (widget.capsule) {
+      return SizedBox(
+        height: 54,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: selected),
+              FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: value / maximum,
+                child: const ColoredBox(color: accent),
+              ),
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  activeTrackColor: Colors.transparent,
+                  inactiveTrackColor: Colors.transparent,
+                  thumbColor: Colors.transparent,
+                  overlayColor: Colors.transparent,
+                  disabledActiveTrackColor: Colors.transparent,
+                  disabledInactiveTrackColor: Colors.transparent,
+                ),
+                child: slider,
+              ),
+              IgnorePointer(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(formatTime(value.round()), style: TextStyle(color: value / maximum > .15 ? Colors.white : ink)),
+                      Text(formatTime(end), style: TextStyle(color: value / maximum > .95 ? Colors.white : ink)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (widget.compact) return SizedBox(height: 24, child: slider);
     return Row(
       children: [
@@ -2795,9 +2865,7 @@ class _LyricsViewState extends State<LyricsView> {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                border: widget.car && i == active
-                    ? const Border(left: BorderSide(color: accent, width: 4))
-                    : null,
+                border: null,
               ),
               child: Container(
                 alignment: Alignment.centerLeft,
@@ -2807,7 +2875,7 @@ class _LyricsViewState extends State<LyricsView> {
                       ? Duration.zero
                       : const Duration(milliseconds: 150),
                   style: TextStyle(
-                    color: i == active ? (widget.car ? ink : accentInk) : muted,
+                    color: i == active ? (widget.car ? ink : accentInk) : widget.car ? muted.withValues(alpha: (1.0 - (i - active).abs() * .17).clamp(.20, .85).toDouble()) : muted,
                     fontFamily: Theme.of(
                       context,
                     ).textTheme.bodyLarge?.fontFamily,
