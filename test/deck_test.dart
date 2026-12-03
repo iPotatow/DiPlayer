@@ -98,9 +98,11 @@ void main() {
 
   for (final (height, padding) in [
     (900.0, const FakeViewPadding()),
+    (900.0, const FakeViewPadding(top: 84, bottom: 96)),
+    (900.0, const FakeViewPadding(top: 84)),
     (1080.0, const FakeViewPadding(bottom: 96)),
   ]) {
-    testWidgets('No extra top padding on a car surface of height $height', (
+    testWidgets('No extra top padding on car surface $height with ${padding.top}/${padding.bottom} insets', (
       tester,
     ) async {
       tester.view.physicalSize = Size(1920, height);
@@ -118,7 +120,7 @@ void main() {
 
       final rail = find.byKey(const ValueKey('car-navigation'));
       expect(tester.getRect(rail).top, 0);
-      expect(tester.getRect(rail).bottom * 1.5, height - padding.bottom);
+      expect(tester.getRect(rail).bottom * 1.5, height == 900 ? height : height - padding.bottom);
       expect(tester.takeException(), isNull);
     });
   }
