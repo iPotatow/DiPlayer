@@ -249,7 +249,7 @@ void main() {
   );
 
   testWidgets(
-    'Search can add a song to the queue and create a local playlist',
+    'Library can add a song to the queue and create a local playlist',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1;
@@ -259,19 +259,24 @@ void main() {
       await tester.pump();
       await host.library();
 
-      await tester.tap(find.byTooltip('搜索本地音乐'));
+      await tester.tap(find.byTooltip('曲库'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '01-drive');
+      await tester.tap(find.text('全部歌曲'));
       await tester.pumpAndSettle();
-      expect(find.text('公路'), findsOneWidget);
-      await tester.tap(find.byTooltip('曲目操作'));
+      final song = find.byKey(const ValueKey('c')).hitTestable();
+      expect(song, findsOneWidget);
+      final actions = find.descendant(
+        of: song,
+        matching: find.byTooltip('曲目操作'),
+      );
+      await tester.tap(actions);
       await tester.pumpAndSettle();
       await tester.tap(find.text('下一首播放'));
       await tester.pumpAndSettle();
       final queue = jsonDecode(host.called('save').last.arguments as String);
       expect(queue['order'], ['a', 'c', 'b']);
 
-      await tester.tap(find.byTooltip('曲目操作'));
+      await tester.tap(actions);
       await tester.pumpAndSettle();
       await tester.tap(find.text('加入歌单'));
       await tester.pumpAndSettle();
@@ -280,9 +285,7 @@ void main() {
       await tester.enterText(find.byType(TextFormField), '在路上');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('关闭搜索'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('我的歌单'));
+      await tester.tap(find.text('收藏与歌单'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('在路上'));
       await tester.pumpAndSettle();
@@ -295,7 +298,7 @@ void main() {
     },
   );
 
-  testWidgets('Compact search stays visible when the keyboard opens', (
+  testWidgets('No compact search entry; back still backgrounds playback', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(640, 360);
@@ -305,17 +308,9 @@ void main() {
     await tester.pumpWidget(const DiPlayer());
     await tester.pump();
     await host.library();
-    await tester.tap(find.byTooltip('搜索本地音乐'));
-    await tester.pumpAndSettle();
-    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'gonglu');
-    await tester.pumpAndSettle();
-    expect(find.text('公路'), findsOneWidget);
+    expect(find.byTooltip('搜索本地音乐'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
     expect(tester.takeException(), isNull);
-    await tester.tap(find.byTooltip('关闭搜索'));
-    tester.view.resetViewInsets();
-    await tester.pumpAndSettle();
     await host.time('a', playing: true);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

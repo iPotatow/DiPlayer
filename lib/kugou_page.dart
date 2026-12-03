@@ -51,7 +51,7 @@ class _KugouFrame extends StatelessWidget {
             else
               const BackButton(),
             const SizedBox(width: 8),
-            Expanded(child: deckSectionHeading(title, DeckIcons.queue)),
+            Expanded(child: deckSectionHeading(title, DeckIcons.playlist)),
             ...actions,
           ],
         ),
@@ -313,9 +313,7 @@ class _KugouPageState extends State<KugouPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  qr == null
-                      ? Icons.qr_code_scanner_rounded
-                      : Icons.phone_iphone_rounded,
+                  qr == null ? DeckIcons.qr : DeckIcons.phone,
                   size: 32,
                   color: accentInk,
                 ),
@@ -697,7 +695,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           if (!_busy)
             FilledButton.icon(
               onPressed: canDownload ? _confirmBatch : null,
-              icon: const Icon(Icons.download_for_offline_outlined),
+              icon: const Icon(DeckIcons.downloadBatch),
               label: const Text('下载歌单'),
             ),
         ],
@@ -752,10 +750,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                           ),
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text('选择音质'),
-                              Icon(Icons.arrow_drop_down),
-                            ],
+                            children: [Text('选择音质'), Icon(DeckIcons.down)],
                           ),
                         ),
                       ),
@@ -826,10 +821,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                         : '曲目缺少音频 ID';
                     return ListTile(
                       minTileHeight: 64,
-                      leading: const Icon(
-                        Icons.music_note_outlined,
-                        color: accentInk,
-                      ),
+                      leading: const Icon(DeckIcons.song, color: accentInk),
                       title: heading(song.title, size: 19),
                       subtitle: Text(
                         [
@@ -849,7 +841,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                                   ? () => _download(single: song)
                                   : null,
                               tooltip: '下载到 U 盘',
-                              icon: const Icon(Icons.download_outlined),
+                              icon: const Icon(DeckIcons.download),
                             ),
                     );
                   },

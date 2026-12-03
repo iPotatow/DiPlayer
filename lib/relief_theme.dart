@@ -19,12 +19,19 @@ const selected = Color(0xffe4e2ff);
 const highlight = Color(0xfff1f0ff);
 const line = Color(0xffd8dbe5);
 const surfaceOutline = Color(0xffdce0ed);
+const carPageGutter = 32.0;
+const carSectionTop = 18.0;
 
 class DeckPage extends StatelessWidget {
   const DeckPage({
     required this.child,
     this.maxWidth = 1160,
-    this.padding = const EdgeInsets.fromLTRB(25, 18, 25, 20),
+    this.padding = const EdgeInsets.fromLTRB(
+      carPageGutter,
+      carSectionTop,
+      carPageGutter,
+      20,
+    ),
     super.key,
   });
 
