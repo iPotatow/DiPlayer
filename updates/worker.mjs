@@ -27,12 +27,17 @@ async function canRead(request, env) {
   return crypto.subtle.timingSafeEqual(actual, expected);
 }
 
+function rejectPublisher(outcome, details = {}) {
+  console.warn(JSON.stringify({ action: 'publish-auth', outcome, ...details }));
+  return false;
+}
+
 async function canPublish(request) {
   const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]+)$/)?.[1];
-  if (!token || token.length > 8192) return false;
+  if (!token || token.length > 8192) return rejectPublisher('invalid-authorization-header');
   try {
     const [encodedHeader, encodedClaims, signature, extra] = token.split('.');
-    if (!encodedHeader || !encodedClaims || !signature || extra !== undefined) return false;
+    if (!encodedHeader || !encodedClaims || !signature || extra !== undefined) return rejectPublisher('malformed-jwt');
     const parse = value => JSON.parse(new TextDecoder().decode(decodeBase64(value)));
     const header = parse(encodedHeader);
     const claims = parse(encodedClaims);
@@ -44,23 +49,25 @@ async function canPublish(request) {
         claims.event_name !== 'workflow_dispatch' ||
         !Number.isInteger(claims.exp) || claims.exp <= now ||
         !Number.isInteger(claims.nbf) || claims.nbf > now + 30) {
-      console.warn(JSON.stringify({ action: 'publish-auth', outcome: 'invalid-claims' }));
-      return false;
+      return rejectPublisher('invalid-claims');
     }
 
-    const response = await fetch(issuer + '/.well-known/jwks', { redirect: 'error' });
-    if (!response.ok) return false;
+    const response = await fetch(issuer + '/.well-known/jwks', {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'DiPlayer-Updates/1.0' },
+    });
+    if (!response.ok) return rejectPublisher('jwks-unavailable', { status: response.status });
     const { keys } = await response.json();
     const jwk = keys.find(key => key.kid === header.kid && key.kty === 'RSA');
-    if (!jwk) return false;
+    if (!jwk) return rejectPublisher('signer-key-missing', { keyCount: keys.length });
     const algorithm = 'RSASSA-PKCS1-v1_5';
     const key = await crypto.subtle.importKey('jwk', jwk, { name: algorithm, hash: 'SHA-256' }, false, ['verify']);
-    return crypto.subtle.verify(
+    const verified = await crypto.subtle.verify(
       algorithm, key, decodeBase64(signature), new TextEncoder().encode(encodedHeader + '.' + encodedClaims),
     );
+    return verified || rejectPublisher('invalid-signature');
   } catch (error) {
-    console.warn(JSON.stringify({ action: 'publish-auth', outcome: 'verification-failed', error: String(error) }));
-    return false;
+    return rejectPublisher('verification-failed', { error: String(error) });
   }
 }
 

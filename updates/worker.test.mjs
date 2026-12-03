@@ -49,8 +49,9 @@ test('keeps one authenticated release and gates the edge cache by the live versi
     return data + '.' + sign('sha256', Buffer.from(data), pair.privateKey).toString('base64url');
   }
 
-  t.mock.method(globalThis, 'fetch', async url => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://token.actions.githubusercontent.com/.well-known/jwks');
+    assert.equal(options.redirect, 'manual');
     return Response.json({ keys: [publicKey] });
   });
   const previousCompare = Object.getOwnPropertyDescriptor(crypto.subtle, 'timingSafeEqual');

@@ -65,11 +65,6 @@ def publish(apk, aapt):
                 if response.status not in (201, 204):
                     raise SystemExit(f"Unexpected publication status {response.status}")
         except HTTPError as error:
-            if error.code == 401:
-                encoded = token.split(".")[1]
-                claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-                claim_names = ("iss", "aud", "repository_id", "repository", "ref", "workflow_ref", "event_name", "nbf", "exp")
-                print("Publisher identity claims:", json.dumps({name: claims.get(name) for name in claim_names}))
             raise SystemExit(f"Publication refused ({error.code}): {error.read(512).decode(errors='replace')}")
     print(f"Published DiPlayer {version_name} ({version_code}), SHA-256 {digest}")
 
