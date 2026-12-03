@@ -55,6 +55,7 @@ def publish(apk, aapt):
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/vnd.android.package-archive",
                 "Content-Length": str(size),
+                "User-Agent": "DiPlayer-Release/1.0 (+https://github.com/iPotatow/DiPlayer)",
                 "X-DiPlayer-Version": version_name,
                 "X-DiPlayer-Notes": base64.b64encode(notes).decode("ascii"),
             },
