@@ -2,6 +2,13 @@ import 'package:flutter/material.dart';
 
 const paper = Color(0xfff4f5fa);
 const windowBackdrop = BoxDecoration(color: paper);
+const carSurface = BoxDecoration(
+  gradient: RadialGradient(
+    center: Alignment(.82, -.18),
+    radius: 1.12,
+    colors: [Color(0xffdceeed), paper],
+  ),
+);
 const surface = Color(0xfffbfbfe);
 const ink = Color(0xff1c1e26);
 const muted = Color(0xff555a71);
@@ -69,16 +76,20 @@ class ReliefPanel extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.radius = 20,
     this.raised = true,
+    this.flat = false,
     super.key,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
   final bool raised;
+  final bool flat;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: raised
+    decoration: flat
+        ? const BoxDecoration()
+        : raised
         ? relief(radius)
         : BoxDecoration(
             color: surface,

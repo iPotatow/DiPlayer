@@ -16,8 +16,8 @@ void main() {
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1080);
-    tester.view.devicePixelRatio = 1;
-    tester.view.padding = const FakeViewPadding(top: 22, bottom: 28);
+    tester.view.devicePixelRatio = 1.5;
+    tester.view.padding = const FakeViewPadding(top: 84, bottom: 96);
     addTearDown(tester.view.reset);
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
@@ -36,7 +36,7 @@ void main() {
       (_) {},
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '曲库'));
+    await tester.tap(find.byTooltip('曲库'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '收藏与歌单'));
     await tester.pumpAndSettle();
@@ -51,16 +51,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('扫码登录'), findsOneWidget);
-    expect(find.text('暂无播放'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '曲库'), findsOneWidget);
+    expect(find.byKey(const ValueKey('car-navigation')), findsOneWidget);
+    expect(find.byTooltip('曲库'), findsOneWidget);
     final kugouNavigator = tester.state<NavigatorState>(
       find.descendant(of: find.byType(Deck), matching: find.byType(Navigator)),
     );
 
-    await tester.tap(find.widgetWithText(TextButton, '首页'));
+    await tester.tap(find.byTooltip('首页'));
     await tester.pumpAndSettle();
     expect(find.text('扫码登录'), findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, '曲库'));
+    await tester.tap(find.byTooltip('曲库'));
     await tester.pumpAndSettle();
     expect(find.text('扫码登录'), findsOneWidget);
     expect(
@@ -73,7 +73,7 @@ void main() {
       same(kugouNavigator),
     );
 
-    await tester.tap(find.widgetWithText(TextButton, '曲库'));
+    await tester.tap(find.byTooltip('曲库'));
     await tester.pumpAndSettle();
     expect(find.text('扫码登录'), findsNothing);
     await tester.tap(find.text('我的酷狗歌单'));
@@ -84,7 +84,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('扫码登录'), findsNothing);
     expect(find.text('我的酷狗歌单'), findsOneWidget);
-    expect(find.text('暂无播放'), findsOneWidget);
+    expect(find.byKey(const ValueKey('car-navigation')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

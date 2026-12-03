@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Wide navigation starts just below the top safe area', (
+  testWidgets('Car navigation stays inside the system bar insets', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1080);
@@ -22,22 +22,27 @@ void main() {
     await tester.pumpWidget(const DiPlayer());
     await tester.pump();
 
-    final homeTab = tester.getRect(find.widgetWithText(TextButton, '首页'));
-    expect(homeTab.top, inInclusiveRange(56, 61));
-    expect(homeTab.height, greaterThanOrEqualTo(46));
-    expect(homeTab.left, closeTo(38.4, .1));
-    expect(find.text('DiPlayer'), findsNothing);
-    final picker = tester.getRect(
-      find.widgetWithText(OutlinedButton, '选择音乐目录'),
+    final rail = find.byKey(const ValueKey('car-navigation'));
+    final nav = tester.getRect(rail);
+    expect(nav.top * 1.5, 84);
+    expect(nav.bottom * 1.5, 984);
+    final homeButton = find.descendant(
+      of: rail,
+      matching: find.byTooltip('首页'),
     );
-    expect(picker.right, closeTo(1241.6, .1));
-    tester.view.physicalSize = const Size(1920, 900);
-    tester.view.padding = const FakeViewPadding();
-    await tester.pump();
+    final picker = find.byKey(const ValueKey('car-music-directory'));
+    expect(tester.getRect(homeButton).height, greaterThanOrEqualTo(48));
+    expect(tester.getCenter(homeButton).dx, closeTo(nav.center.dx, 1));
+    expect(tester.getRect(picker).bottom, lessThan(nav.bottom));
     expect(
-      tester.getRect(find.widgetWithText(TextButton, '首页')).top,
-      inInclusiveRange(0, 5),
+      find.descendant(of: rail, matching: find.byType(Text)),
+      findsNothing,
     );
+
+    await tester.tap(find.byTooltip('搜索本地音乐'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.getRect(rail), nav);
     expect(tester.takeException(), isNull);
   });
 
@@ -157,29 +162,43 @@ void main() {
         }
 
         if (wide) {
-          final queueButton = find.widgetWithText(OutlinedButton, '播放队列');
-          expect(tester.getRect(queueButton).bottom * 1.5, lessThan(984));
-          expect(queueButton.hitTestable(), findsOneWidget);
+          final queue = find.byTooltip('播放队列').hitTestable();
+          expect(tester.getRect(queue).bottom * 1.5, lessThan(984));
           await tester.tap(find.text('文件夹 A').hitTestable());
           await tester.pumpAndSettle();
-          final play = find.byTooltip('播放');
-          expect(tester.getCenter(play).dx, lessThan(size.width / 1.5 / 3));
           final song = find.byKey(const ValueKey('a')).hitTestable();
           final folderPosition = tester.getTopLeft(song);
 
-          await tester.tap(find.text('播放队列'));
+          await tester.tap(queue);
           await tester.pumpAndSettle();
           final close = find.byTooltip('关闭播放队列');
-          expect(tester.getCenter(close).dx, greaterThan(size.width / 1.5 / 3));
-          expect(play.hitTestable(), findsOneWidget);
+          expect(tester.getCenter(close).dx, greaterThan(size.width / 1.5 / 2));
           await tester.tap(close);
           await tester.pumpAndSettle();
           expect(tester.getTopLeft(song), folderPosition);
         }
 
-        await tester.tap(find.text('正在播放'));
+        await tester.tap(wide ? find.byTooltip('正在播放') : find.text('正在播放'));
         await tester.pumpAndSettle();
-        await tester.tap(reduced ? find.byTooltip('播放队列') : find.text('播放队列'));
+        if (wide) {
+          final controls = tester.getRect(
+            find.byKey(const ValueKey('car-full-controls')),
+          );
+          final nav = tester.getRect(
+            find.byKey(const ValueKey('car-navigation')),
+          );
+          expect(controls.left, nav.right);
+          expect(controls.right * 1.5, 1920);
+          expect(controls.bottom * 1.5, 984);
+          expect(
+            tester.getCenter(find.byTooltip('播放')).dx,
+            closeTo(controls.center.dx, 1),
+          );
+        }
+        final playbackQueue = wide || reduced
+            ? find.byTooltip('播放队列')
+            : find.text('播放队列');
+        await tester.tap(playbackQueue.hitTestable());
         await tester.pumpAndSettle();
         expect(find.byTooltip('关闭播放队列'), findsOneWidget);
         final buttons = find.byTooltip('下移');
@@ -196,7 +215,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byTooltip('关闭播放队列'), findsNothing);
 
-        await tester.tap(reduced ? find.byTooltip('播放队列') : find.text('播放队列'));
+        await tester.tap(playbackQueue.hitTestable());
         await tester.pumpAndSettle();
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
