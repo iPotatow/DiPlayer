@@ -8,7 +8,7 @@
 
 [下载 DiPlayer 1.7.7 ARM64 测试 APK](dist/DiPlayer-1.7.7-arm64-test-signed.apk)
 
-测试包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车机。使用原发布证书签名的版本需要同签名的 APK 才能覆盖安装。界面按 **1920 × 1080 横屏**设计。
+测试包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车机。从新版开始，DiPlayer 使用应用 ID `cn.diplayer.music`，安装时会与迁移前的版本并存，需要重新授权音乐目录。界面按 **1920 × 1080 横屏**设计。
 
 1. 安装 APK，插入装有音乐的 U 盘。
 2. 打开 DiPlayer，点击「选择音乐目录」，授权 U 盘上的音乐文件夹。
