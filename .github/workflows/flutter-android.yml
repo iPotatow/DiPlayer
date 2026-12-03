@@ -28,8 +28,32 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --debug --target-platform android-arm64
+      - name: Build signed ARM64 release APK
+        shell: bash
+        env:
+          DIPLAYER_KEYSTORE_BASE64: ${{ secrets.DIPLAYER_KEYSTORE_BASE64 }}
+          DIPLAYER_STORE_PASSWORD: ${{ secrets.DIPLAYER_STORE_PASSWORD }}
+          DIPLAYER_KEY_PASSWORD: ${{ secrets.DIPLAYER_KEY_PASSWORD }}
+        run: |
+          for name in DIPLAYER_KEYSTORE_BASE64 DIPLAYER_STORE_PASSWORD DIPLAYER_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          DIPLAYER_KEYSTORE="$(mktemp "$RUNNER_TEMP/diplayer-release.XXXXXX")"
+          trap 'rm -f -- "$DIPLAYER_KEYSTORE"' EXIT
+          export DIPLAYER_KEYSTORE
+          printf '%s' "$DIPLAYER_KEYSTORE_BASE64" | base64 --decode > "$DIPLAYER_KEYSTORE"
+          unset DIPLAYER_KEYSTORE_BASE64
+          flutter build apk --release --target-platform android-arm64
+      - name: Verify release APK signature
+        run: |
+          "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0/apksigner" \
+            verify --print-certs build/app/outputs/flutter-apk/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: DiPlayer-Flutter-arm64-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: DiPlayer-Flutter-arm64-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
