@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Opens private updates on the empty 1080p car home', (
+  testWidgets('Opens updates without a read token on the empty 1080p car home', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1080);
@@ -36,12 +36,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('当前版本 0.0.2'), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'invalid');
-    await tester.tap(find.text('保存并检查'));
-    await tester.pump();
-    expect(find.text('请输入 48 位更新口令。'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('更新口令'), findsNothing);
     expect(calls, ['current']);
+    await tester.tap(find.text('关闭'));
+    await tester.pump();
   });
 
   testWidgets('Car navigation stays inside the system bar insets', (
