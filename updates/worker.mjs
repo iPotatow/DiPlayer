@@ -5,7 +5,7 @@ const apkPath = /^\/apk\/([1-9][0-9]{0,9})-([0-9a-f]{64})\.apk$/;
 const privateResponse = { 'Cache-Control': 'private, no-store' };
 const issuer = 'https://token.actions.githubusercontent.com';
 const audience = 'diplayer-update-publisher';
-const workflow = 'iPotatow/DiPlayer/.github/workflows/flutter-android.yml@refs/heads/main';
+const workflow = 'ipotatow/diplayer/.github/workflows/flutter-android.yml@refs/heads/main';
 
 function status(code, message = null) {
   return new Response(message, { status: code, headers: privateResponse });
@@ -39,11 +39,14 @@ async function canPublish(request) {
     const now = Math.floor(Date.now() / 1000);
     if (header.alg !== 'RS256' || typeof header.kid !== 'string' ||
         claims.iss !== issuer || claims.aud !== audience ||
-        claims.repository_id !== '1470173270' || claims.repository !== 'iPotatow/DiPlayer' ||
-        claims.ref !== 'refs/heads/main' || claims.workflow_ref !== workflow ||
+        String(claims.repository_id) !== '1470173270' || claims.repository?.toLowerCase() !== 'ipotatow/diplayer' ||
+        claims.ref !== 'refs/heads/main' || claims.workflow_ref?.toLowerCase() !== workflow ||
         claims.event_name !== 'workflow_dispatch' ||
-        !Number.isInteger(claims.exp) || claims.exp <= now || claims.exp > now + 600 ||
-        !Number.isInteger(claims.nbf) || claims.nbf > now + 10) return false;
+        !Number.isInteger(claims.exp) || claims.exp <= now ||
+        !Number.isInteger(claims.nbf) || claims.nbf > now + 30) {
+      console.warn(JSON.stringify({ action: 'publish-auth', outcome: 'invalid-claims' }));
+      return false;
+    }
 
     const response = await fetch(issuer + '/.well-known/jwks', { redirect: 'error' });
     if (!response.ok) return false;
@@ -55,7 +58,8 @@ async function canPublish(request) {
     return crypto.subtle.verify(
       algorithm, key, decodeBase64(signature), new TextEncoder().encode(encodedHeader + '.' + encodedClaims),
     );
-  } catch {
+  } catch (error) {
+    console.warn(JSON.stringify({ action: 'publish-auth', outcome: 'verification-failed', error: String(error) }));
     return false;
   }
 }
