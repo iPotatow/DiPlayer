@@ -1,4 +1,4 @@
-package cn.diplayer.music;
+package com.diplayer.music;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;

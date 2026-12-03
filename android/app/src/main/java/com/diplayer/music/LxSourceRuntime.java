@@ -1,4 +1,4 @@
-package cn.diplayer.music;
+package com.diplayer.music;
 
 import android.app.Activity;
 import android.content.Context;

@@ -8,10 +8,10 @@ def signingPassword = providers.environmentVariable('DIPLAYER_STORE_PASSWORD')
 def signingKeyPassword = providers.environmentVariable('DIPLAYER_KEY_PASSWORD')
 
 android {
-    namespace 'cn.diplayer.music'
+    namespace 'com.diplayer.music'
     compileSdk 35
     defaultConfig {
-        applicationId 'cn.diplayer.music'
+        applicationId 'com.diplayer.music'
         minSdkVersion(23)
         // Keep the car's existing system-bar contract.
         targetSdk 28
