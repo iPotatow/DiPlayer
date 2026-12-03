@@ -10,3 +10,4 @@ local.properties
 .dart_tool/
 .flutter-plugins-dependencies
 **/GeneratedPluginRegistrant.java
+.wrangler/

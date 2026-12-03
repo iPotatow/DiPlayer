@@ -9,6 +9,41 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Opens private updates on the empty 1080p car home', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    tester.view.padding = const FakeViewPadding(top: 84, bottom: 96);
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const updates = MethodChannel('diplayer/updates');
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+    messenger.setMockMethodCallHandler(updates, (call) async {
+      calls.add(call.method);
+      return {'versionName': '0.0.2', 'versionCode': 2};
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(Player.channel, null);
+      messenger.setMockMethodCallHandler(updates, null);
+    });
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await tester.tap(find.text('检查更新'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('当前版本 0.0.2'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'invalid');
+    await tester.tap(find.text('保存并检查'));
+    await tester.pump();
+    expect(find.text('请输入 48 位更新口令。'), findsOneWidget);
+    expect(calls, ['current']);
+  });
+
   testWidgets('Car navigation stays inside the system bar insets', (
     tester,
   ) async {

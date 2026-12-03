@@ -184,6 +184,7 @@ public class PlayerActivity extends FlutterActivity {
         library = new UsbLibrary(this);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         KugouSessionStore.register(this, engine.getDartExecutor().getBinaryMessenger());
+        AppUpdates.register(this, engine.getDartExecutor().getBinaryMessenger());
         installDownloadChannel(engine);
         lxSource = new LxSourceRuntime(this, engine.getDartExecutor().getBinaryMessenger());
         channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "diplayer/player");
