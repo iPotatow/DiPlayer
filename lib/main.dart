@@ -128,10 +128,9 @@ enum Page { home, library, playing }
 enum TrackAction { next, append, favorite, playlist, remove }
 
 enum LibraryTab {
-  folders('文件夹'),
+  playlists('歌单'),
   songs('全部歌曲'),
-  artists('歌手'),
-  saved('收藏与歌单');
+  artists('歌手');
 
   const LibraryTab(this.label);
   final String label;
@@ -152,7 +151,7 @@ class _DeckState extends State<Deck>
   late final AnimationController drawer;
   Page page = Page.home;
   Page playbackOrigin = Page.home;
-  LibraryTab libraryTab = LibraryTab.folders;
+  LibraryTab libraryTab = LibraryTab.playlists;
   String? selectedGroup;
   final kugouNavigator = GlobalKey<NavigatorState>();
   bool kugouOpen = false;
@@ -291,8 +290,8 @@ class _DeckState extends State<Deck>
     if (openLyrics) navigate(Page.playing);
   }
 
-  void openSaved(String group) {
-    navigate(Page.library, tab: LibraryTab.saved);
+  void openPlaylistGroup(String group) {
+    navigate(Page.library, tab: LibraryTab.playlists);
     setState(() => selectedGroup = group);
   }
 
@@ -612,7 +611,7 @@ class _DeckState extends State<Deck>
   );
 
   Widget wideHome(Track? current) {
-    if (player.tracks.isEmpty) {
+    if (player.tracks.isEmpty && player.libraryPlaylists.isEmpty) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(
           carPageGutter,
@@ -629,10 +628,6 @@ class _DeckState extends State<Deck>
           ],
         ),
       );
-    }
-    final folders = <String, int>{};
-    for (final track in player.tracks) {
-      folders.update(track.folder, (count) => count + 1, ifAbsent: () => 1);
     }
     return LayoutBuilder(
       builder: (context, bounds) {
@@ -713,30 +708,31 @@ class _DeckState extends State<Deck>
                     children: [
                       Row(
                         children: [
-                          Expanded(child: heading('我的文件夹', size: 28)),
+                          Expanded(child: heading('我的歌单', size: 28)),
                           TextButton.icon(
-                            onPressed: () =>
-                                navigate(Page.library, tab: LibraryTab.folders),
+                            onPressed: () => navigate(
+                              Page.library,
+                              tab: LibraryTab.playlists,
+                            ),
                             iconAlignment: IconAlignment.end,
                             icon: const Icon(DeckIcons.chevron, size: 17),
                             label: const Text('查看全部'),
                           ),
                         ],
                       ),
-                      for (final entry in folders.entries.take(3)) ...[
+                      for (final playlist in player.libraryPlaylists.take(
+                        3,
+                      )) ...[
                         ListTile(
                           contentPadding: EdgeInsets.zero,
-                          leading: libraryGroupIcon(DeckIcons.folder),
-                          title: heading(entry.key, size: 22),
+                          leading: libraryGroupIcon(DeckIcons.playlist),
+                          title: heading(playlist.name, size: 22),
                           subtitle: Text(
-                            '${entry.value} 首歌曲',
+                            '${playlist.ids.length} 首歌曲',
                             style: const TextStyle(color: muted),
                           ),
                           trailing: const Icon(DeckIcons.chevron),
-                          onTap: () {
-                            navigate(Page.library, tab: LibraryTab.folders);
-                            setState(() => selectedGroup = entry.key);
-                          },
+                          onTap: () => openPlaylistGroup(playlist.id),
                         ),
                         const Divider(height: 1),
                       ],
@@ -763,8 +759,8 @@ class _DeckState extends State<Deck>
         child: DeckStatus(
           message: '还没有可播放的歌曲',
           action: OutlinedButton.icon(
-            onPressed: () => navigate(Page.library, tab: LibraryTab.folders),
-            icon: const Icon(DeckIcons.folder),
+            onPressed: () => navigate(Page.library, tab: LibraryTab.playlists),
+            icon: const Icon(DeckIcons.library),
             label: const Text('浏览曲库'),
           ),
         ),
@@ -1058,13 +1054,9 @@ class _DeckState extends State<Deck>
 
   Widget home() {
     final width = MediaQuery.sizeOf(context).width;
-    final samples = <String>{};
-    for (final track in player.tracks) {
-      samples.add(track.folder);
-      if (samples.length == 3) break;
-    }
+    final samples = player.libraryPlaylists.take(3).toList();
     return ListView(
-      key: const PageStorageKey('home-folders'),
+      key: const PageStorageKey('home-playlists'),
       padding: EdgeInsets.symmetric(horizontal: edge(width), vertical: 12),
       children: [
         if (player.loading && player.tracks.isNotEmpty || player.error != null)
@@ -1074,9 +1066,10 @@ class _DeckState extends State<Deck>
         const SizedBox(height: 20),
         Row(
           children: [
-            Expanded(child: heading('我的文件夹')),
+            Expanded(child: heading('我的歌单')),
             TextButton.icon(
-              onPressed: () => navigate(Page.library, tab: LibraryTab.folders),
+              onPressed: () =>
+                  navigate(Page.library, tab: LibraryTab.playlists),
               label: const Text('查看全部'),
               icon: const Icon(DeckIcons.chevron, size: 18),
               iconAlignment: IconAlignment.end,
@@ -1091,18 +1084,14 @@ class _DeckState extends State<Deck>
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Column(
               children: [
-                for (final (index, name) in samples.indexed) ...[
+                for (final (index, playlist) in samples.indexed) ...[
                   if (index > 0) deckListDivider(context, index),
                   ListTile(
                     minTileHeight: 64,
-                    leading: const Icon(DeckIcons.folder, color: accentInk),
-                    title: heading(name, size: 21),
+                    leading: const Icon(DeckIcons.playlist, color: accentInk),
+                    title: heading(playlist.name, size: 21),
                     trailing: const Icon(DeckIcons.chevron),
-                    onTap: () => setState(() {
-                      libraryTab = LibraryTab.folders;
-                      selectedGroup = name;
-                      page = Page.library;
-                    }),
+                    onTap: () => openPlaylistGroup(playlist.id),
                   ),
                 ],
               ],
@@ -1114,13 +1103,8 @@ class _DeckState extends State<Deck>
 
   List<Widget> homeShortcuts() {
     final shortcuts = [
-      ('我的收藏', DeckIcons.favorite, () => openSaved('favorites')),
-      ('最近播放', DeckIcons.history, () => openSaved('recent')),
-      (
-        '我的歌单',
-        DeckIcons.playlist,
-        () => navigate(Page.library, tab: LibraryTab.saved),
-      ),
+      ('我的收藏', DeckIcons.favorite, () => openPlaylistGroup('favorites')),
+      ('最近播放', DeckIcons.history, () => openPlaylistGroup('recent')),
     ];
     return [
       for (final (label, icon, open) in shortcuts)
@@ -1242,7 +1226,7 @@ class _DeckState extends State<Deck>
     }
     if (player.scanCancelled) return libraryState('已取消扫描', retry: true);
     return player.source.isEmpty
-        ? libraryState('选择音乐目录', description: '插入 U 盘，授权音乐文件夹后即可浏览曲库。')
+        ? libraryState('选择音乐目录', description: '插入 U 盘，授权音乐目录后即可浏览曲库。')
         : libraryState(
             '此目录没有可播放歌曲',
             description: '确认「${player.source}」中已有音乐文件，再重新扫描或选择其他目录。',
@@ -1334,11 +1318,13 @@ class _DeckState extends State<Deck>
     ],
   );
 
-  Widget savedPage(double? panelWidth) {
+  Widget playlistsPage(double? panelWidth) {
     final selection = selectedGroup;
-    final playlist = player.playlists
+    final playlists = player.libraryPlaylists.toList();
+    final playlist = playlists
         .where((item) => item.id == selection)
         .firstOrNull;
+    final editable = playlist != null && !playlist.scanned;
     final songs = switch (selection) {
       'favorites' => player.favorites,
       'recent' => player.recent,
@@ -1347,10 +1333,11 @@ class _DeckState extends State<Deck>
     final title = switch (selection) {
       'favorites' => '我的收藏',
       'recent' => '最近播放',
-      _ => playlist?.name ?? '收藏与歌单',
+      _ => playlist?.name ?? '我的歌单',
     };
     final missing = playlist == null ? 0 : playlist.ids.length - songs.length;
     final width = panelWidth ?? MediaQuery.sizeOf(context).width;
+    final openLyrics = panelWidth == null || playlist?.scanned != true;
     return Padding(
       padding: panelWidth != null
           ? EdgeInsets.zero
@@ -1374,7 +1361,7 @@ class _DeckState extends State<Deck>
             children: [
               if (selection != null)
                 IconButton(
-                  tooltip: '返回收藏与歌单',
+                  tooltip: '返回歌单',
                   onPressed: back,
                   icon: const Icon(DeckIcons.back),
                 ),
@@ -1398,10 +1385,11 @@ class _DeckState extends State<Deck>
               ] else ...[
                 if (songs.isNotEmpty)
                   TextButton(
-                    onPressed: () => playGroup(songs, songs.first),
+                    onPressed: () =>
+                        playGroup(songs, songs.first, openLyrics: openLyrics),
                     child: const Text('全部播放'),
                   ),
-                if (playlist != null)
+                if (editable)
                   PopupMenuButton<String>(
                     tooltip: '歌单操作',
                     onSelected: (action) => managePlaylist(playlist, action),
@@ -1425,46 +1413,55 @@ class _DeckState extends State<Deck>
               child: Text('$missing 首歌曲当前不可用，歌单会保留这些条目。'),
             ),
           const SizedBox(height: 8),
+          if (player.loading || player.error != null) scanStatus(),
           Expanded(
             child: ReliefPanel(
               flat: panelWidth != null,
               radius: 18,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: selection == null
-                  ? ListView(
-                      shrinkWrap: false,
-                      children: [
-                        ListTile(
-                          minTileHeight: 64,
-                          leading: libraryGroupIcon(DeckIcons.favorite),
-                          title: const Text('我的收藏'),
-                          trailing: Text('${player.favorites.length} 首'),
-                          onTap: () => openSaved('favorites'),
-                        ),
-                        ListTile(
-                          minTileHeight: 64,
-                          leading: libraryGroupIcon(DeckIcons.history),
-                          title: const Text('最近播放'),
-                          trailing: Text('${player.recent.length} 首'),
-                          onTap: () => openSaved('recent'),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                          child: heading('本地歌单', size: 18),
-                        ),
-                        if (player.playlists.isEmpty)
-                          const ListTile(
-                            title: Text('还没有本地歌单'),
-                            subtitle: Text('点「新建歌单」，或从曲目菜单添加歌曲。'),
+                  ? CustomScrollView(
+                      key: const PageStorageKey('library-playlists'),
+                      slivers: [
+                        if (playlists.isEmpty)
+                          const SliverToBoxAdapter(
+                            child: ListTile(
+                              title: Text('还没有本地歌单'),
+                              subtitle: Text('点「新建歌单」，或从曲目菜单添加歌曲。'),
+                            ),
+                          )
+                        else
+                          SliverList.builder(
+                            itemCount: playlists.length,
+                            itemBuilder: (_, index) {
+                              final item = playlists[index];
+                              return ListTile(
+                                minTileHeight: 64,
+                                leading: libraryGroupIcon(DeckIcons.playlist),
+                                title: heading(item.name, size: 20),
+                                trailing: Text('${item.ids.length} 首'),
+                                onTap: () => openPlaylistGroup(item.id),
+                              );
+                            },
                           ),
-                        for (final item in player.playlists)
-                          ListTile(
-                            minTileHeight: 64,
-                            leading: libraryGroupIcon(DeckIcons.playlist),
-                            title: heading(item.name, size: 20),
-                            trailing: Text('${item.ids.length} 首'),
-                            onTap: () => openSaved(item.id),
-                          ),
+                        SliverList.list(
+                          children: [
+                            ListTile(
+                              minTileHeight: 64,
+                              leading: libraryGroupIcon(DeckIcons.favorite),
+                              title: const Text('我的收藏'),
+                              trailing: Text('${player.favorites.length} 首'),
+                              onTap: () => openPlaylistGroup('favorites'),
+                            ),
+                            ListTile(
+                              minTileHeight: 64,
+                              leading: libraryGroupIcon(DeckIcons.history),
+                              title: const Text('最近播放'),
+                              trailing: Text('${player.recent.length} 首'),
+                              onTap: () => openPlaylistGroup('recent'),
+                            ),
+                          ],
+                        ),
                       ],
                     )
                   : songs.isEmpty
@@ -1477,9 +1474,9 @@ class _DeckState extends State<Deck>
                         final song = songs[i];
                         return trackRow(
                           song,
-                          () => playGroup(songs, song),
+                          () => playGroup(songs, song, openLyrics: openLyrics),
                           columns: panelWidth != null,
-                          trailing: playlist == null
+                          trailing: !editable
                               ? null
                               : Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -1746,28 +1743,23 @@ class _DeckState extends State<Deck>
   );
 
   Widget library({double? panelWidth}) {
-    if (libraryTab == LibraryTab.saved) return savedPage(panelWidth);
+    if (libraryTab == LibraryTab.playlists) return playlistsPage(panelWidth);
     if (panelWidth != null && page == Page.home) {
       if (player.loading && player.tracks.isEmpty) return scanningLibrary();
       if (player.tracks.isEmpty) return emptyLibrary();
     }
-    final byArtist = libraryTab == LibraryTab.artists;
     final groupName = selectedGroup;
     final groups = <String, List<Track>>{};
-    if (libraryTab != LibraryTab.songs) {
+    if (libraryTab == LibraryTab.artists) {
       for (final track in player.tracks) {
         final artist = track.artist.trim();
-        final name = byArtist
-            ? (artist.isEmpty ? '未知歌手' : artist)
-            : track.folder;
+        final name = artist.isEmpty ? '未知歌手' : artist;
         (groups[name] ??= []).add(track);
       }
     }
     final group = groupName == null ? player.tracks : groups[groupName] ?? [];
-    final entries = groups.entries.toList();
-    if (byArtist) {
-      entries.sort((a, b) => naturalCompare(a.key, b.key));
-    }
+    final entries = groups.entries.toList()
+      ..sort((a, b) => naturalCompare(a.key, b.key));
     final width = panelWidth ?? MediaQuery.sizeOf(context).width;
     final compact = MediaQuery.sizeOf(context).height <= 450;
     final libraryTabs = tabs(
@@ -1916,7 +1908,7 @@ class _DeckState extends State<Deck>
                         openLyrics: panelWidth == null,
                       ),
                       columns: panelWidth != null,
-                      showFolder: panelWidth != null && groupName == null,
+                      showPlaylist: panelWidth != null && groupName == null,
                     ),
                   ),
                 _ => ListView.separated(
@@ -1936,9 +1928,7 @@ class _DeckState extends State<Deck>
                                 dimension: 54,
                                 child: cover(entry.value.first),
                               )
-                            : libraryGroupIcon(
-                                byArtist ? DeckIcons.artist : DeckIcons.folder,
-                              ),
+                            : libraryGroupIcon(DeckIcons.artist),
                         title: heading(name, size: 20),
                         subtitle: Text(
                           '${entry.value.length} 首歌曲',
@@ -2420,7 +2410,7 @@ class _DeckState extends State<Deck>
     VoidCallback onTap, {
     Widget? trailing,
     bool columns = false,
-    bool showFolder = false,
+    bool showPlaylist = false,
   }) => ListTile(
     key: ValueKey(track.id),
     selected: track.id == player.id,
@@ -2479,11 +2469,11 @@ class _DeckState extends State<Deck>
               style: const TextStyle(color: muted, fontSize: 16),
             ),
           ),
-        if (showFolder)
+        if (showPlaylist)
           Expanded(
             flex: 3,
             child: Text(
-              track.folder,
+              track.playlistName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: muted, fontSize: 16),

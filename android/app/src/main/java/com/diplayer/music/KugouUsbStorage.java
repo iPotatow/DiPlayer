@@ -22,7 +22,6 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 final class KugouUsbStorage {
-    static final String FOLDER = "酷狗下载";
     private static final int MAX_LRC_BYTES = 256 * 1024;
     private static final int MAX_COVER_BYTES = 4 * 1024 * 1024;
     private static final Pattern TRACK_SUFFIX = Pattern.compile(" \\[[a-fA-F0-9]{32}(?:-320)?\\]$");
@@ -47,7 +46,8 @@ final class KugouUsbStorage {
             throw new IOException("Unsupported audio quality");
         }
 
-        String suffix(String hash) {
+        String suffix(String hash) throws IOException {
+            if (hash == null || !hash.matches("[a-f0-9]{32}")) throw new IOException("Invalid track hash");
             // Keep the original 128 kbps filename compatible with existing downloads.
             return " [" + hash + (this == HIGH ? "-320" : "") + "]." + extension;
         }
@@ -93,41 +93,49 @@ final class KugouUsbStorage {
         }
     }
 
-    static Uri findTrack(ContentResolver resolver, Uri tree, String hash, Quality quality) throws IOException {
-        if (!hash.matches("[a-f0-9]{32}")) throw new IOException("Invalid track hash");
-        Uri folder = findFolder(resolver, tree);
-        if (folder == null) return null;
+    static boolean containsTrack(ContentResolver resolver, Uri tree, String playlistName,
+                                 String hash, Quality quality) throws IOException {
         String suffix = quality.suffix(hash);
+        Uri folder = findFolder(resolver, tree, playlistFolderName(playlistName));
+        return folder != null && containsTrackInFolder(resolver, tree, folder, suffix);
+    }
+
+    private static boolean containsTrackInFolder(ContentResolver resolver, Uri tree, Uri folder,
+                                                 String suffix) throws IOException {
         try (Cursor cursor = resolver.query(children(tree, folder), new String[]{
-                Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE},
+                Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE, Document.COLUMN_MIME_TYPE},
                 null, null, null)) {
             if (cursor == null) throw new IOException("Cannot read USB music folder");
             while (cursor.moveToNext()) {
-                String name = cursor.getString(1);
+                String name = cursor.getString(0);
                 if (name != null && name.toLowerCase(Locale.ROOT).endsWith(suffix)
-                        && cursor.getLong(2) > 0) {
-                    return DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0));
+                        && cursor.getLong(1) > 0 && !Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
+                    return true;
                 }
             }
         }
-        return null;
+        return false;
     }
 
-    static void save(Context context, Uri tree, String hash, Quality quality, String name, String path,
-                     byte[] cover, String lyrics) throws IOException {
+    static void save(Context context, Uri tree, String playlistName, String hash, Quality quality,
+                     String name, String path, byte[] cover, String lyrics) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         if (!isWritable(resolver, tree)) throw new IOException("USB write access is unavailable");
         File source = stagedAudio(context, path, quality);
-        if (findTrack(resolver, tree, hash, quality) != null) return;
-        Uri folder = findFolder(resolver, tree);
+        String folderName = playlistFolderName(playlistName);
+        String suffix = quality.suffix(hash);
+        Uri folder = findFolder(resolver, tree, folderName);
         if (folder == null) {
-            folder = DocumentsContract.createDocument(resolver, root(tree), Document.MIME_TYPE_DIR, FOLDER);
+            folder = DocumentsContract.createDocument(
+                    resolver, root(tree), Document.MIME_TYPE_DIR, folderName);
+        } else if (containsTrackInFolder(resolver, tree, folder, suffix)) {
+            return;
         }
         if (folder == null) throw new IOException("Cannot create USB music folder");
 
         File tagged = addCover(source, quality, cover);
         File audio = tagged == null ? source : tagged;
-        String audioName = fileName(name, quality.suffix(hash));
+        String audioName = fileName(name, suffix);
         Uri document;
         try {
             document = publish(resolver, folder, audioName, audio.length(), output -> {
@@ -292,18 +300,44 @@ final class KugouUsbStorage {
         return clean.substring(0, end).trim() + suffix;
     }
 
-    private static Uri findFolder(ContentResolver resolver, Uri tree) throws IOException {
+    private static String playlistFolderName(String name) throws IOException {
+        if (name == null || name.trim().isEmpty()) throw new IOException("Missing playlist name");
+        String clean = name.replaceAll("[\\p{Cntrl}<>:\"/\\\\|?*]", " ").trim()
+                .replaceAll("^\\.+|[. ]+$", "");
+        if (clean.equals(name) && clean.getBytes(StandardCharsets.UTF_8).length <= 240) return clean;
+        if (clean.isEmpty()) clean = "未命名歌单";
+        int end = clean.offsetByCodePoints(0, Math.min(55, clean.codePointCount(0, clean.length())));
+        // Keep names distinct when USB filename rules require normalization.
+        String suffix = UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString().substring(0, 8);
+        return clean.substring(0, end).trim() + " [" + suffix + "]";
+    }
+
+    private static Uri findFolder(ContentResolver resolver, Uri tree, String name) throws IOException {
+        Uri caseInsensitiveMatch = null;
+        boolean nameTakenByFile = false;
         try (Cursor cursor = resolver.query(children(tree, root(tree)), new String[]{
                 Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE},
                 null, null, null)) {
             if (cursor == null) throw new IOException("Cannot read selected USB folder");
             while (cursor.moveToNext()) {
-                if (FOLDER.equals(cursor.getString(1)) && Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
+                String displayName = cursor.getString(1);
+                if (!name.equalsIgnoreCase(displayName)) continue;
+                if (!Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
+                    nameTakenByFile = true;
+                    continue;
+                }
+                if (name.equals(displayName)) {
                     return DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0));
+                }
+                if (caseInsensitiveMatch == null) {
+                    caseInsensitiveMatch = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0));
                 }
             }
         }
-        return null;
+        if (caseInsensitiveMatch == null && nameTakenByFile) {
+            throw new IOException("Playlist folder name is already used by a file");
+        }
+        return caseInsensitiveMatch;
     }
 
     private static Uri root(Uri tree) {

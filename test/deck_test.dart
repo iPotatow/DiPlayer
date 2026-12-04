@@ -198,28 +198,28 @@ void main() {
                 'id': 'a',
                 'title': '曲目 A',
                 'artist': 'A 歌手',
-                'folder': '文件夹 A',
+                'folder': '歌单 A',
                 'ms': 24000,
               },
               {
                 'id': 'b',
                 'title': '曲目 B',
                 'artist': 'A 歌手',
-                'folder': '文件夹 A',
+                'folder': '歌单 A',
                 'ms': 24000,
               },
               {
                 'id': 'c',
                 'title': '曲目 C',
                 'artist': 'A 歌手',
-                'folder': '文件夹 B',
+                'folder': '歌单 B',
                 'ms': 24000,
               },
               {
                 'id': 'd',
                 'title': '曲目 D',
                 'artist': '',
-                'folder': '文件夹 B',
+                'folder': '歌单 B',
                 'ms': 24000,
               },
             ],
@@ -235,12 +235,12 @@ void main() {
           'duration': 24000,
         });
         if (reduced) {
-          await tester.tap(find.text('文件夹 A').hitTestable());
+          await tester.tap(find.text('歌单 A').hitTestable());
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('a')).hitTestable(), findsOneWidget);
-          await tester.tap(find.byTooltip('返回文件夹'));
+          await tester.tap(find.byTooltip('返回歌单'));
           await tester.pumpAndSettle();
-          expect(find.text('文件夹 A').hitTestable(), findsOneWidget);
+          expect(find.text('歌单 A').hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
 
@@ -252,11 +252,11 @@ void main() {
           expect(controls, findsOneWidget);
           homePlayButton = tester.getRect(transport);
           expect(tester.getRect(playbackQueue).bottom * 1.5, lessThan(984));
-          await tester.tap(find.text('文件夹 A').hitTestable());
+          await tester.tap(find.text('歌单 A').hitTestable());
           await tester.pumpAndSettle();
           expect(tester.getRect(transport), homePlayButton);
           final song = find.byKey(const ValueKey('a')).hitTestable();
-          final folderPosition = tester.getTopLeft(song);
+          final playlistPosition = tester.getTopLeft(song);
 
           await tester.tap(playbackQueue);
           await tester.pumpAndSettle();
@@ -264,7 +264,7 @@ void main() {
           expect(tester.getCenter(close).dx, greaterThan(size.width / 1.5 / 2));
           await tester.tap(close);
           await tester.pumpAndSettle();
-          expect(tester.getTopLeft(song), folderPosition);
+          expect(tester.getTopLeft(song), playlistPosition);
         }
 
         await tester.tap(wide ? find.byTooltip('正在播放') : find.text('正在播放'));

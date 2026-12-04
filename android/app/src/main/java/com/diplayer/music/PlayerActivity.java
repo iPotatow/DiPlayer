@@ -470,15 +470,17 @@ public class PlayerActivity extends FlutterActivity {
                             if (!KugouUsbStorage.isWritable(getContentResolver(), tree)) {
                                 throw new IOException("Download directory is unavailable");
                             }
-                            response = KugouUsbStorage.findTrack(getContentResolver(), tree,
-                                    call.argument("hash"), KugouUsbStorage.Quality.fromId(call.argument("quality"))) != null;
+                            response = KugouUsbStorage.containsTrack(getContentResolver(), tree,
+                                    call.argument("playlistName"), call.argument("hash"),
+                                    KugouUsbStorage.Quality.fromId(call.argument("quality")));
                             break;
                         case "writeToUsb":
                             String title = call.argument("title");
                             String artist = call.argument("artist");
                             String name = artist == null || artist.isEmpty() ? title : artist + " - " + title;
                             KugouUsbStorage.save(this, downloadTree(call.argument("destination")),
-                                    call.argument("hash"), KugouUsbStorage.Quality.fromId(call.argument("quality")),
+                                    call.argument("playlistName"), call.argument("hash"),
+                                    KugouUsbStorage.Quality.fromId(call.argument("quality")),
                                     name, call.argument("path"), call.argument("cover"),
                                     call.argument("lyrics"));
                             response = null;

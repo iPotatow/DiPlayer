@@ -489,13 +489,15 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
 
   String get _target {
     final destination = _destination;
-    if (destination == null) return 'U 盘 / 酷狗下载';
+    if (destination == null) return 'U 盘 / ${widget.playlist.name}';
     // Android tree URIs end in storage-id:directory; providers may use opaque IDs.
     final segments = Uri.tryParse(destination)?.pathSegments ?? [];
     final name = segments.isEmpty ? '' : segments.last;
     final separator = name.indexOf(':');
-    if (separator < 0 || separator + 1 == name.length) return 'U 盘 / 酷狗下载';
-    return 'U 盘 / ${name.substring(separator + 1)} / 酷狗下载';
+    if (separator < 0 || separator + 1 == name.length) {
+      return 'U 盘 / ${widget.playlist.name}';
+    }
+    return 'U 盘 / ${name.substring(separator + 1)} / ${widget.playlist.name}';
   }
 
   Future<void> _showFailures() async {
@@ -615,6 +617,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
             final result = await widget.api.download(
               song,
               destination,
+              playlistName: widget.playlist.name,
               quality: quality,
             );
             failures.remove(failureKey);
@@ -624,7 +627,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                 _status[statusKey] = '${quality.label} 已下载';
               case KugouDownloadResult.alreadySaved:
                 existing++;
-                _status[statusKey] = 'U 盘已有 ${quality.label} 版本';
+                _status[statusKey] = '此歌单已有 ${quality.label} 版本';
             }
           } on Exception catch (failure) {
             failed++;
@@ -673,8 +676,8 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
             _message = summary;
           } else {
             _message = saved > 0
-                ? '已保存到 U 盘的「酷狗下载」文件夹。'
-                : 'U 盘已有此歌曲的 ${quality.label} 版本。';
+                ? '已保存到 U 盘的「${widget.playlist.name}」歌单。'
+                : '此歌单已有这首歌曲的 ${quality.label} 版本。';
           }
         });
       }
