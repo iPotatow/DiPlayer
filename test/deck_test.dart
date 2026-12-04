@@ -101,27 +101,32 @@ void main() {
     (900.0, const FakeViewPadding(top: 84)),
     (1080.0, const FakeViewPadding(bottom: 96)),
   ]) {
-    testWidgets('No extra top padding on car surface $height with ${padding.top}/${padding.bottom} insets', (
-      tester,
-    ) async {
-      tester.view.physicalSize = Size(1920, height);
-      tester.view.devicePixelRatio = 1.5;
-      tester.view.padding = padding;
-      addTearDown(tester.view.reset);
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(Player.channel, null),
-      );
+    testWidgets(
+      'No extra top padding on car surface $height with ${padding.top}/${padding.bottom} insets',
+      (tester) async {
+        tester.view.physicalSize = Size(1920, height);
+        tester.view.devicePixelRatio = 1.5;
+        tester.view.padding = padding;
+        tester.view.viewPadding = padding;
+        addTearDown(tester.view.reset);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(Player.channel, null),
+        );
 
-      await tester.pumpWidget(const DiPlayer());
-      await tester.pump();
+        await tester.pumpWidget(const DiPlayer());
+        await tester.pump();
 
-      final rail = find.byKey(const ValueKey('car-navigation'));
-      expect(tester.getRect(rail).top, 0);
-      expect(tester.getRect(rail).bottom * 1.5, height == 900 ? height : height - padding.bottom);
-      expect(tester.takeException(), isNull);
-    });
+        final rail = find.byKey(const ValueKey('car-navigation'));
+        expect(tester.getRect(rail).top, 0);
+        expect(
+          tester.getRect(rail).bottom * 1.5,
+          height == 900 ? height : height - padding.bottom,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   test('LRC offsets and multiple timestamps are applied in playback order', () {
@@ -239,15 +244,21 @@ void main() {
           expect(tester.takeException(), isNull);
         }
 
+        final playbackQueue = find.byTooltip('播放队列');
+        final transport = find.byTooltip('播放');
+        Rect? homePlayButton;
         if (wide) {
-          final queue = find.byTooltip('播放队列').hitTestable();
-          expect(tester.getRect(queue).bottom * 1.5, lessThan(984));
+          final controls = find.byKey(const ValueKey('car-playback-controls'));
+          expect(controls, findsOneWidget);
+          homePlayButton = tester.getRect(transport);
+          expect(tester.getRect(playbackQueue).bottom * 1.5, lessThan(984));
           await tester.tap(find.text('文件夹 A').hitTestable());
           await tester.pumpAndSettle();
+          expect(tester.getRect(transport), homePlayButton);
           final song = find.byKey(const ValueKey('a')).hitTestable();
           final folderPosition = tester.getTopLeft(song);
 
-          await tester.tap(queue);
+          await tester.tap(playbackQueue);
           await tester.pumpAndSettle();
           final close = find.byTooltip('关闭播放队列');
           expect(tester.getCenter(close).dx, greaterThan(size.width / 1.5 / 2));
@@ -260,25 +271,32 @@ void main() {
         await tester.pumpAndSettle();
         if (wide) {
           final controls = tester.getRect(
-            find.byKey(const ValueKey('car-full-controls')),
+            find.byKey(const ValueKey('car-playback-controls')),
           );
           final nav = tester.getRect(
             find.byKey(const ValueKey('car-navigation')),
           );
-          // The new playback design intentionally insets the capsule controls
-          // within the shared navigation shell and groups transport on the right.
           expect(controls.left, nav.right + 32);
           expect(controls.right * 1.5, 1920 - 32 * 1.5);
           expect(controls.bottom * 1.5, 984 - 14 * 1.5);
-          final play = tester.getCenter(find.byTooltip('播放'));
-          expect(controls.contains(play), isTrue);
-          expect(play.dx, greaterThan(controls.center.dx));
-          expect(find.text('正在播放'), findsOneWidget);
-          expect(find.text('播放队列'), findsOneWidget);
+          expect(tester.getRect(transport), homePlayButton);
+          expect(tester.getSize(transport), const Size.square(64));
+          final previousButton = tester.getRect(find.byTooltip('上一首'));
+          expect(previousButton.size, const Size.square(58));
+          expect(previousButton.left, closeTo(controls.left, 1));
+          expect(tester.getSize(find.byTooltip('下一首')), const Size.square(58));
+          final progress = tester.getRect(find.byType(Progress));
+          expect(progress.left, greaterThan(tester.getRect(playbackQueue).right));
+          expect(progress.right, controls.right);
+          final cover = tester.getRect(
+            find.byKey(const ValueKey('car-playing-cover')),
+          );
+          expect(cover.right * 1.5, greaterThan(1920));
+          expect(cover.bottom, lessThan(controls.top));
+          expect(find.text('正在播放'), findsNothing);
+          expect(find.text('播放队列'), findsNothing);
+          expect(playbackQueue.hitTestable(), findsOneWidget);
         }
-        final playbackQueue = wide || reduced
-            ? find.byTooltip('播放队列')
-            : find.text('播放队列');
         await tester.tap(playbackQueue.hitTestable());
         await tester.pumpAndSettle();
         expect(find.byTooltip('关闭播放队列'), findsOneWidget);
