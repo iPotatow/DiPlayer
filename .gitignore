@@ -11,3 +11,5 @@ local.properties
 .flutter-plugins-dependencies
 **/GeneratedPluginRegistrant.java
 .wrangler/
+/dist/
+*.apk
