@@ -108,6 +108,29 @@ class FakePlayerHost {
 }
 
 void main() {
+  for (final car in [false, true]) {
+    testWidgets('Keeps the seek track in place across 10:00 (car=$car)', (
+      tester,
+    ) async {
+      final player = Player()
+        ..duration = 720000
+        ..position = 599000;
+      addTearDown(player.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: Progress(player, car: car)),
+        ),
+      );
+      final slider = find.byType(Slider);
+      final initial = tester.getRect(slider);
+      player.position = 600000;
+      player.timing.value++;
+      await tester.pump();
+      expect(find.text('10:00'), findsOneWidget);
+      expect(tester.getRect(slider), initial);
+    });
+  }
+
   testWidgets('Filters songs and artists in the car library', (tester) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1.5;
@@ -125,8 +148,20 @@ void main() {
     final fields = find.byType(TextField);
     Finder trackRow(String id) =>
         find.byWidgetPredicate((w) => w is ListTile && w.key == ValueKey(id));
+    final refresh = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == '刷新曲库',
+    );
+    final refreshRect = tester.getRect(refresh);
+    await tester.tap(refresh);
+    await host.emit('loading', true);
+    expect(tester.getRect(refresh), refreshRect);
+    expect(tester.widget<IconButton>(refresh).onPressed, isNull);
+    await host.library(sameSource: true);
+
+    final searchRect = tester.getRect(find.byType(EditableText));
     await tester.enterText(fields, '海岸');
     await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(EditableText)), searchRect);
     expect(trackRow('a'), findsOneWidget);
     expect(trackRow('c'), findsNothing);
     await tester.enterText(fields, '不存在');
@@ -310,6 +345,14 @@ void main() {
         of: song,
         matching: find.byTooltip('曲目操作'),
       );
+      final duration = find.descendant(of: song, matching: find.text('0:26'));
+      final durationRect = tester.getRect(duration);
+      await tester.tap(actions);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收藏歌曲'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(duration), durationRect);
+
       await tester.tap(actions);
       await tester.pumpAndSettle();
       await tester.tap(find.text('下一首播放'));
