@@ -578,10 +578,11 @@ class _DeckState extends State<Deck>
               separatorBuilder: (_, _) => const SizedBox(height: 9),
               itemBuilder: (_, index) {
                 final (destination, label, icon) = destinations[index];
+                final active = page == destination;
                 return IconButton(
                   key: ValueKey(('car-navigation', destination)),
                   tooltip: label,
-                  isSelected: page == destination,
+                  isSelected: active,
                   onPressed: () => navigate(destination),
                   style: IconButton.styleFrom(
                     minimumSize: const Size(60, 56),
@@ -589,16 +590,19 @@ class _DeckState extends State<Deck>
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  icon: Icon(icon, size: carNavIconSize, color: ink),
-                  selectedIcon: DecoratedBox(
+                  icon: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: selected,
+                      color: active ? selected : null,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: SizedBox(
                       width: 62,
                       height: 48,
-                      child: Icon(icon, color: accentInk, size: carNavIconSize),
+                      child: Icon(
+                        icon,
+                        color: active ? accentInk : ink,
+                        size: carNavIconSize,
+                      ),
                     ),
                   ),
                 );
