@@ -174,7 +174,7 @@ final class MacPlayer {
     case "cancelScan":
       scanTask?.cancel()
       generation = UUID()
-      event("scanCancelled")
+      event("scanCancelled", NSNull())
       result(nil)
     case "pick":
       MusicFolder.choose(window: window, startingAt: folder?.url) { [weak self] chosen in
