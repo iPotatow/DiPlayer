@@ -286,12 +286,15 @@ void main() {
           expect(previousButton.left, closeTo(controls.left, 1));
           expect(tester.getSize(find.byTooltip('下一首')), const Size.square(58));
           final progress = tester.getRect(find.byType(Progress));
-          expect(progress.left, greaterThan(tester.getRect(playbackQueue).right));
+          expect(
+            progress.left,
+            greaterThan(tester.getRect(playbackQueue).right),
+          );
           expect(progress.right, controls.right);
           final cover = tester.getRect(
             find.byKey(const ValueKey('car-playing-cover')),
           );
-          expect(cover.right * 1.5, greaterThan(1920));
+          expect(cover.right, lessThan(controls.right));
           expect(cover.bottom, lessThan(controls.top));
           expect(find.text('正在播放'), findsNothing);
           expect(find.text('播放队列'), findsNothing);
@@ -300,6 +303,11 @@ void main() {
         await tester.tap(playbackQueue.hitTestable());
         await tester.pumpAndSettle();
         expect(find.byTooltip('关闭播放队列'), findsOneWidget);
+        if (wide) {
+          expect(find.byTooltip('下移'), findsNothing);
+          await tester.tap(find.text('调整顺序'));
+          await tester.pumpAndSettle();
+        }
         final buttons = find.byTooltip('下移');
         await tester.tap(buttons.first);
         await tester.pumpAndSettle();

@@ -51,7 +51,7 @@ class _KugouFrame extends StatelessWidget {
             else
               const BackButton(),
             const SizedBox(width: 8),
-            Expanded(child: deckSectionHeading(title, DeckIcons.playlist)),
+            Expanded(child: deckSectionHeading(title, DeckIcons.cloudPlaylist)),
             ...actions,
           ],
         ),
@@ -277,7 +277,7 @@ class _KugouPageState extends State<KugouPage> {
                       empty: '这个账号暂无歌单。',
                       tile: (playlist) => ListTile(
                         minTileHeight: 64,
-                        leading: libraryGroupIcon(DeckIcons.queue),
+                        leading: libraryGroupIcon(DeckIcons.playlist),
                         title: heading(playlist.name, size: 19),
                         subtitle: playlist.count == null
                             ? null
