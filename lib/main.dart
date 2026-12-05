@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'app_updates.dart';
 import 'deck_icons.dart';
 import 'kugou_page.dart';
+import 'mac_car_frame.dart';
 import 'player.dart';
 import 'relief_theme.dart';
 
@@ -93,6 +95,9 @@ class DiPlayer extends StatelessWidget {
       ),
     ),
     builder: (context, child) {
+      if (defaultTargetPlatform == TargetPlatform.macOS) {
+        return MacCarFrame(child: child!);
+      }
       final media = MediaQuery.of(context);
       // A cropped DiLink surface has the 1920:900 app-area ratio, not
       // the full 1920:1080 display ratio. Some firmware still forwards

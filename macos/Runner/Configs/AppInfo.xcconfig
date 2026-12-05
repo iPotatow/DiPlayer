@@ -1,0 +1,5 @@
+PRODUCT_NAME = DiPlayer
+PRODUCT_BUNDLE_IDENTIFIER = com.diplayer.music.mac
+PRODUCT_COPYRIGHT = Copyright © 2026 DiPlayer contributors.
+ARCHS = arm64
+OTHER_LDFLAGS = $(inherited) -lz

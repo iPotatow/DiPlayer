@@ -51,3 +51,13 @@ flutter build apk --debug --target-platform android-arm64
 ## 许可证
 
 项目源码采用 [MIT 许可证](LICENSE)。第三方依赖遵循各自的许可证。
+
+## Apple 芯片 Mac
+
+Mac 版和车机版共用 Flutter 界面、播放器状态、曲库界面、歌单、酷狗网络请求与下载流程。Mac 窗口保持 16:9 车机画面，上下栏为静态占位。音乐目录可以是本机文件夹或 U 盘。酷狗凭证保存在系统钥匙串。
+
+使用 Apple 芯片 Mac、Xcode 和 Flutter 3.38.9，在仓库根目录运行 `tool/build_macos.sh`。脚本产出 `build/macos/artifacts/DiPlayer-macOS-arm64.zip`，内含 `DiPlayer.app`。直接构建的包适合本机测试。日常开发可运行 `script/build_and_run.sh` 构建并打开应用。
+
+现有 GitHub Actions 工作流在同一次运行里构建 Android ARM64 和 macOS ARM64。公开分发的 Mac 安装器由 `tool/package_macos.sh` 签名并公证。构建机需要 Developer ID Application 和 Developer ID Installer 证书，以及 notarytool 凭证。工作流读取 `MACOS_IDENTITIES_P12`、`MACOS_P12_PASSWORD`、`MACOS_NOTARY_APPLE_ID`、`MACOS_NOTARY_PASSWORD` 密钥，以及 `MACOS_APPLICATION_IDENTITY`、`MACOS_INSTALLER_IDENTITY`、`MACOS_NOTARY_TEAM_ID` 变量。签名配置齐备时，同一次构建会附带已公证的 `.pkg`。
+
+Mac 检查更新使用独立的 `/macos/latest.json` 路由。启用前需部署本仓库的更新 Worker。在工作流选择已有成功构建并勾选 `publish_macos` 后，安卓 APK 和 Mac 安装器分别发布到各自的更新入口。Mac 更新下载完成后由系统安装器确认。

@@ -13,7 +13,10 @@ const _server = String.fromEnvironment(
   defaultValue: 'https://diplayer.ipohk.dpdns.org',
 );
 const _idleTimeout = Duration(seconds: 15);
-const _maxApkBytes = 64 * 1024 * 1024;
+int get _maxUpdateBytes => (Platform.isMacOS ? 96 : 64) * 1024 * 1024;
+String get _manifestPath =>
+    Platform.isMacOS ? '/macos/latest.json' : '/latest.json';
+String get _installerExtension => Platform.isMacOS ? 'pkg' : 'apk';
 final _hashPattern = RegExp(r'^[0-9a-f]{64}$');
 
 class _Release {
@@ -26,7 +29,7 @@ class _Release {
     if (code <= 0 ||
         name.isEmpty ||
         size <= 0 ||
-        size > _maxApkBytes ||
+        size > _maxUpdateBytes ||
         !_hashPattern.hasMatch(sha256)) {
       throw const FormatException('Invalid update metadata');
     }
@@ -125,7 +128,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       final currentName = installed!['versionName'] as String;
       final currentCode = installed['versionCode'] as int;
       setState(() => _current = currentName);
-      final response = await _get(client, '/latest.json');
+      final response = await _get(client, _manifestPath);
       if (response.statusCode == HttpStatus.notFound) {
         throw const _UpdateFailure('暂时没有发布可下载的版本。');
       }
@@ -171,7 +174,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     try {
       final response = await _get(
         client,
-        '/apk/${release.code}-${release.sha256}.apk',
+        '${Platform.isMacOS ? '/macos/pkg' : '/apk'}/${release.code}-${release.sha256}.$_installerExtension',
       );
       if (response.statusCode == HttpStatus.preconditionFailed) {
         releaseChanged = true;
@@ -186,7 +189,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       }
       final cache = await _channel.invokeMethod<String>('cacheDirectory');
       directory = await Directory(cache!).createTemp('download-');
-      final apk = File('${directory.path}/update.apk');
+      final apk = File('${directory.path}/update.$_installerExtension');
       final file = await apk.open(mode: FileMode.writeOnly);
       try {
         await for (final chunk in response.timeout(_idleTimeout)) {
@@ -222,7 +225,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       }
     } catch (_) {
       if (mounted && identical(_request, client)) {
-        setState(() => _message = '下载失败，请检查网络和车机存储后重试。');
+        setState(() => _message = '下载失败，请检查网络和设备存储空间后重试。');
       }
     } finally {
       final cancelled = !identical(_request, client);
