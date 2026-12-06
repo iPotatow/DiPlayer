@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:diplayer/deck_icons.dart';
 import 'package:diplayer/main.dart';
 import 'package:diplayer/player.dart';
+import 'package:diplayer/relief_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,12 +40,53 @@ void main() {
       findsNothing,
     );
 
-    await tester.tap(find.byTooltip('搜索本地音乐'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byTooltip('搜索本地音乐'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(
+      find.descendant(of: rail, matching: find.byType(Icon)),
+      findsNWidgets(4),
+    );
+    expect(find.byIcon(DeckIcons.home), findsOneWidget);
+    expect(find.byIcon(DeckIcons.library), findsOneWidget);
+    expect(find.byIcon(DeckIcons.nowPlaying), findsOneWidget);
+
+    final backdrop = find.byKey(const ValueKey('car-surface-backdrop'));
+    expect(tester.getRect(backdrop).top, 0);
+    expect(tester.getRect(backdrop).bottom * 1.5, 1080);
+    expect(tester.widget<DecoratedBox>(backdrop).decoration, carSurface);
+
+    await tester.tap(find.byTooltip('曲库'));
+    await tester.pump();
     expect(tester.getRect(rail), nav);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (height, padding) in [
+    (900.0, const FakeViewPadding()),
+    (1080.0, const FakeViewPadding(bottom: 96)),
+  ]) {
+    testWidgets('No extra top padding on a car surface of height $height', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(1920, height);
+      tester.view.devicePixelRatio = 1.5;
+      tester.view.padding = padding;
+      addTearDown(tester.view.reset);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(Player.channel, null),
+      );
+
+      await tester.pumpWidget(const DiPlayer());
+      await tester.pump();
+
+      final rail = find.byKey(const ValueKey('car-navigation'));
+      expect(tester.getRect(rail).top, 0);
+      expect(tester.getRect(rail).bottom * 1.5, height - padding.bottom);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('LRC offsets and multiple timestamps are applied in playback order', () {
     final lyrics = Lyric.parse(

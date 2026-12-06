@@ -129,6 +129,7 @@ public class PlayerActivity extends FlutterActivity {
                     && display.heightPixels == CAR_DISPLAY_HEIGHT;
             // DiLink can position the Flutter window inside a bar and still report the full inset.
             // Its measured app area is [84, 984) in physical display coordinates.
+            // The measured top only caps a real reported inset; it never creates a missing bar.
             int contentTop = measuredCarDisplay ? CAR_STATUS_BAR : visible.top;
             int contentBottom = CAR_DISPLAY_HEIGHT - CAR_NAVIGATION_BAR;
             int remainingTop = Math.max(0, contentTop - location[1]);
@@ -138,7 +139,7 @@ public class PlayerActivity extends FlutterActivity {
                 Insets status = insets.getInsets(statusType);
                 WindowInsets.Builder builder = new WindowInsets.Builder(insets).setInsets(
                         statusType, Insets.of(status.left,
-                                measuredCarDisplay ? remainingTop : Math.min(remainingTop, status.top),
+                                Math.min(remainingTop, status.top),
                                 status.right, status.bottom));
                 if (measuredCarDisplay) {
                     int navigationType = WindowInsets.Type.navigationBars();
@@ -154,18 +155,24 @@ public class PlayerActivity extends FlutterActivity {
                 int bottom = measuredCarDisplay && reportedBottom <= CAR_NAVIGATION_BAR
                         ? remainingBottom : reportedBottom;
                 insets = insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(),
-                        measuredCarDisplay ? remainingTop : Math.min(remainingTop, reportedTop),
+                        Math.min(remainingTop, reportedTop),
                         insets.getSystemWindowInsetRight(), bottom);
             }
             return view.onApplyWindowInsets(insets);
         });
-        content.addOnLayoutChangeListener((view, left, top, right, bottom,
-                oldLeft, oldTop, oldRight, oldBottom) -> {
-            // The initial layout can keep identical local bounds while its screen origin changes.
-            // Re-dispatch after layout so Flutter receives only the remaining system insets.
-            if (top != oldTop || bottom != oldBottom || !view.isLaidOut()) {
-                view.post(view::requestApplyInsets);
+        int[] screenPosition = new int[2];
+        int[] lastGeometry = {Integer.MIN_VALUE, -1};
+        content.getViewTreeObserver().addOnPreDrawListener(() -> {
+            // Local bounds can stay the same while the car moves the surface on screen.
+            content.getLocationOnScreen(screenPosition);
+            int y = screenPosition[1];
+            int height = content.getHeight();
+            if (content.isLaidOut() && (y != lastGeometry[0] || height != lastGeometry[1])) {
+                lastGeometry[0] = y;
+                lastGeometry[1] = height;
+                content.post(content::requestApplyInsets);
             }
+            return true;
         });
         content.post(content::requestApplyInsets);
     }
@@ -854,3 +861,4 @@ public class PlayerActivity extends FlutterActivity {
         super.onDestroy();
     }
 }
+
