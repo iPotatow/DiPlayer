@@ -542,10 +542,7 @@ class _DeckState extends State<Deck>
                           ),
                         ),
                         if (current != null && !showingKugou)
-                          carPlaybackBar(
-                            current,
-                            showTrack: page != Page.playing,
-                          ),
+                          carPlaybackBar(current),
                       ],
                     ),
                   ),
@@ -890,50 +887,42 @@ class _DeckState extends State<Deck>
     );
   }
 
-  Widget carPlaybackBar(Track track, {required bool showTrack}) => Padding(
+  Widget carPlaybackBar(Track track) => Padding(
     padding: const EdgeInsets.fromLTRB(carPageGutter, 0, carPageGutter, 14),
     child: Material(
-      color: surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: surfaceOutline),
-      ),
-      child: Row(
+      type: MaterialType.transparency,
+      child: Column(
         key: const ValueKey('car-playback-controls'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          transport(gap: 0, size: 64, sideSize: 58),
-          const SizedBox(
-            height: 26,
-            width: 16,
-            child: VerticalDivider(width: 16, color: line),
-          ),
-          SizedBox.square(dimension: 48, child: playbackModeButton()),
-          SizedBox.square(dimension: 48, child: queueButton()),
-          const SizedBox(width: 12),
-          if (showTrack)
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: 256,
-                  height: 52,
-                  child: playbackDetails(track, coverSize: 40, titleSize: 17),
+          Progress(player, key: ValueKey(track.id), car: true),
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    key: const ValueKey('car-playback-track'),
+                    width: 280,
+                    height: 52,
+                    child: playbackDetails(
+                      track,
+                      coverSize: 44,
+                      titleSize: 17,
+                      horizontalPadding: 0,
+                    ),
+                  ),
                 ),
               ),
-            )
-          else
-            const Spacer(),
-          const SizedBox(width: 12),
-          if (showTrack)
-            SizedBox(
-              width: 320,
-              child: Progress(player, key: ValueKey(track.id), car: true),
-            )
-          else
-            Expanded(
-              flex: 4,
-              child: Progress(player, key: ValueKey(track.id), car: true),
-            ),
+              const SizedBox(width: 12),
+              SizedBox.square(dimension: 48, child: playbackModeButton()),
+              const SizedBox(width: 6),
+              transport(gap: 6),
+              const SizedBox(width: 6),
+              SizedBox.square(dimension: 48, child: queueButton()),
+            ],
+          ),
         ],
       ),
     ),
@@ -2140,11 +2129,12 @@ class _DeckState extends State<Deck>
     Track track, {
     required double coverSize,
     required double titleSize,
+    double horizontalPadding = 6,
   }) => InkWell(
     borderRadius: BorderRadius.circular(20),
     onTap: () => navigate(Page.playing),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: Row(
         children: [
           SizedBox.square(dimension: coverSize, child: cover(track)),
@@ -2706,43 +2696,37 @@ class _ProgressState extends State<Progress> {
         Text(formatTime(value.round()), style: timeStyle.copyWith(color: ink)),
       ],
     );
-    return Padding(
-      padding: EdgeInsets.only(right: widget.car ? 14 : 0),
-      child: SizedBox(
-        height: widget.car ? 54 : (widget.compact ? 28 : 44),
-        child: Row(
-          children: [
-            elapsedLabel,
-            const SizedBox(width: 8),
-            Expanded(
-              child: SizedBox.expand(
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: widget.compact ? 3 : 4,
-                    trackShape: const RoundedRectSliderTrackShape(),
-                    activeTrackColor: accentInk,
-                    inactiveTrackColor: line,
-                    disabledActiveTrackColor: muted,
-                    disabledInactiveTrackColor: surfaceOutline,
-                    thumbColor: accentInk,
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 12,
-                    ),
-                    thumbShape: RoundSliderThumbShape(
-                      enabledThumbRadius: widget.compact ? 4 : 5,
-                      disabledThumbRadius: 3,
-                    ),
+    return SizedBox(
+      height: widget.car ? 30 : (widget.compact ? 28 : 44),
+      child: Row(
+        children: [
+          elapsedLabel,
+          const SizedBox(width: 8),
+          Expanded(
+            child: SizedBox.expand(
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: widget.compact ? 3 : 4,
+                  trackShape: const RoundedRectSliderTrackShape(),
+                  activeTrackColor: accentInk,
+                  inactiveTrackColor: line,
+                  disabledActiveTrackColor: muted,
+                  disabledInactiveTrackColor: surfaceOutline,
+                  thumbColor: accentInk,
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 12,
                   ),
-                  child: slider,
+                  thumbShape: RoundSliderThumbShape(
+                    enabledThumbRadius: widget.compact ? 4 : 5,
+                    disabledThumbRadius: 3,
+                  ),
                 ),
+                child: slider,
               ),
             ),
-            if (widget.showDuration) ...[
-              const SizedBox(width: 8),
-              durationLabel,
-            ],
-          ],
-        ),
+          ),
+          if (widget.showDuration) ...[const SizedBox(width: 8), durationLabel],
+        ],
       ),
     );
   }
