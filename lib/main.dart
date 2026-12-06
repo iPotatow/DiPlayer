@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import 'app_updates.dart';
 import 'deck_icons.dart';
 import 'kugou_page.dart';
 import 'player.dart';
@@ -577,9 +578,30 @@ class _DeckState extends State<Deck>
     );
   }
 
+  Widget updateButton() => TextButton.icon(
+    onPressed: () => showAppUpdates(context),
+    icon: const Icon(Icons.system_update),
+    label: const Text('检查更新'),
+  );
+
   Widget wideHome(Track? current) {
     if (player.tracks.isEmpty) {
-      return player.loading ? scanningLibrary() : emptyLibrary();
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          carPageGutter,
+          carSectionTop,
+          carPageGutter,
+          0,
+        ),
+        child: Column(
+          children: [
+            Align(alignment: Alignment.centerRight, child: updateButton()),
+            Expanded(
+              child: player.loading ? scanningLibrary() : emptyLibrary(),
+            ),
+          ],
+        ),
+      );
     }
     final folders = <String, int>{};
     for (final track in player.tracks) {
@@ -602,6 +624,8 @@ class _DeckState extends State<Deck>
                 Expanded(child: heading('首页', size: 38)),
                 if (player.available && player.source.isNotEmpty)
                   const Text('U 盘已连接', style: TextStyle(color: muted)),
+                const SizedBox(width: 12),
+                updateButton(),
               ],
             ),
             if (player.loading || player.error != null) scanStatus(),
