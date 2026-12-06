@@ -285,12 +285,27 @@ void main() {
       await tester.enterText(find.byType(TextFormField), '在路上');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('收藏与歌单'));
+      await tester.tap(find.text('歌单'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '文件夹'), findsNothing);
+      expect(find.text('CD1'), findsOneWidget);
+      expect(find.text('CD2'), findsOneWidget);
+      await tester.tap(find.text('CD1'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is ListTile && widget.key == const ValueKey('a'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('b')), findsOneWidget);
+      expect(find.byKey(const ValueKey('c')), findsNothing);
+      await tester.tap(find.byTooltip('返回歌单'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('在路上'));
       await tester.pumpAndSettle();
       expect(find.text('公路'), findsOneWidget);
-      await tester.tap(find.byTooltip('返回收藏与歌单'));
+      await tester.tap(find.byTooltip('返回歌单'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(TextButton, '专辑'), findsNothing);
       expect(find.widgetWithText(TextButton, '歌手'), findsOneWidget);

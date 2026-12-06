@@ -38,7 +38,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('曲库'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '收藏与歌单'));
+    await tester.tap(find.widgetWithText(TextButton, '歌单'));
     await tester.pumpAndSettle();
     final entry = find.widgetWithText(OutlinedButton, '我的酷狗歌单');
     expect(entry.hitTestable(), findsOneWidget);
@@ -192,7 +192,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('下载到 U 盘'));
     await tester.pumpAndSettle();
-    expect(find.text('已保存到 U 盘的「酷狗下载」文件夹。'), findsOneWidget);
+    expect(find.text('已保存到 U 盘的「我的自建歌单」歌单。'), findsOneWidget);
     expect(api.downloaded, [('测试曲目', KugouDownloadQuality.high)]);
 
     await tester.tap(find.byTooltip('下载音质'));
@@ -201,6 +201,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('下载歌单'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('U 盘 / 我的自建歌单'), findsWidgets);
     await tester.tap(find.text('开始下载'));
     await tester.pumpAndSettle();
     expect(api.songPages, [1, 1, 2]);
@@ -357,9 +358,11 @@ class _PlaylistApi extends KugouPlaylistApi {
   Future<KugouDownloadResult> download(
     KugouSong song,
     String destination, {
+    required String playlistName,
     KugouDownloadQuality quality = KugouDownloadQuality.standard,
   }) async {
     expect(destination, 'content://test/tree/usb');
+    expect(playlistName, '我的自建歌单');
     downloaded.add((song.title, quality));
     if (song.title != '测试曲目') throw const KugouException('酷狗未提供完整 MP3。');
     return KugouDownloadResult.saved;

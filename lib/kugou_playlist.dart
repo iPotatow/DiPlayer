@@ -190,12 +190,14 @@ class KugouPlaylistApi {
   Future<KugouDownloadResult> download(
     KugouSong song,
     String destination, {
+    required String playlistName,
     KugouDownloadQuality quality = KugouDownloadQuality.standard,
   }) async {
     if (!song.canDownload) throw const KugouException('曲目缺少有效的音频 ID。');
     final hash = song.hash.toLowerCase();
     final existing = await _offline.invokeMethod<bool>('existsOnUsb', {
       'destination': destination,
+      'playlistName': playlistName,
       'hash': hash,
       'quality': quality.id,
     });
@@ -217,6 +219,7 @@ class KugouPlaylistApi {
     await _saveAudio(
       Directory(directory),
       destination,
+      playlistName,
       hash,
       url,
       song,
@@ -228,6 +231,7 @@ class KugouPlaylistApi {
   Future<void> _saveAudio(
     Directory staging,
     String destination,
+    String playlistName,
     String hash,
     Uri url,
     KugouSong song,
@@ -289,6 +293,7 @@ class KugouPlaylistApi {
       ).wait;
       await _offline.invokeMethod<void>('writeToUsb', {
         'destination': destination,
+        'playlistName': playlistName,
         'hash': hash,
         'quality': quality.id,
         'title': song.title,

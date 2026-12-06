@@ -77,6 +77,7 @@ final class UsbLibrary {
                         .put("title", row.getString("title"))
                         .put("artist", row.getString("artist"))
                         .put("folder", row.optString("folder"))
+                        .put("folderPath", row.opt("folderPath"))
                         .put("file", row.optString("file"))
                         .put("ms", row.optLong("ms"))
                         .put("lyrics", row.has("lrc")));
@@ -211,18 +212,16 @@ final class UsbLibrary {
                             && previousRow.optBoolean("tagsRead");
                     String fallbackArtist = "未知歌手";
                     String fallbackTitle = title;
-                    if (KugouUsbStorage.FOLDER.equals(directory[1])) {
-                        String downloadName = KugouUsbStorage.displayName(title);
-                        if (!downloadName.equals(title)) {
-                            int separator = downloadName.indexOf(" - ");
-                            fallbackTitle = separator < 0 ? downloadName : downloadName.substring(separator + 3);
-                            if (separator >= 0) fallbackArtist = downloadName.substring(0, separator);
-                        }
+                    String downloadName = KugouUsbStorage.displayName(title);
+                    if (!downloadName.equals(title)) {
+                        int separator = downloadName.indexOf(" - ");
+                        fallbackTitle = separator < 0 ? downloadName : downloadName.substring(separator + 3);
+                        if (separator >= 0) fallbackArtist = downloadName.substring(0, separator);
                     }
                     JSONObject row = unchanged ? new JSONObject(previousRow, TAG_FIELDS)
                             : metadata(uri, fallbackTitle, fallbackArtist);
                     row.put("id", id).put("uri", uri.toString()).put("file", name)
-                            .put("folder", value(directory[1], label))
+                            .put("folder", value(directory[1], label)).put("folderPath", directory[1])
                             .put("modified", modified).put("size", size);
                     inDirectory.put(row);
                     stems.put(id, stem);

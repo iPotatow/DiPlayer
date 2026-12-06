@@ -13,12 +13,14 @@ class Track {
       title = data['title'] as String,
       artist = data['artist'] as String,
       folder = data['folder'] as String,
+      folderPath = data['folderPath'] as String? ?? data['folder'] as String,
       fileName = data['file'] as String? ?? '',
       duration = data['ms'] as int,
       hasLyrics = data['lyrics'] == true;
 
   final String id, title, artist, folder;
-  final String fileName;
+  final String fileName, folderPath;
+  String get playlistName => folder.substring(folder.lastIndexOf('/') + 1);
   final int duration;
   final bool hasLyrics;
   late final _searchText = [
@@ -79,11 +81,12 @@ enum RepeatMode {
 }
 
 class LocalPlaylist {
-  LocalPlaylist(this.id, this.name, this.ids);
+  LocalPlaylist(this.id, this.name, this.ids, {this.scanned = false});
 
   final String id;
   String name;
   final List<String> ids;
+  final bool scanned;
 
   Map<String, Object> toJson() => {'id': id, 'name': name, 'tracks': ids};
 }
@@ -150,6 +153,13 @@ class Player extends ChangeNotifier {
   final _favorites = <String>[];
   final _recent = <String>[];
   final playlists = <LocalPlaylist>[];
+  final _scannedPlaylists = <String, LocalPlaylist>{};
+
+  Iterable<LocalPlaylist> get libraryPlaylists sync* {
+    yield* playlists;
+    yield* _scannedPlaylists.values;
+  }
+
   final _random = Random();
   bool shuffle = false;
   RepeatMode repeat = RepeatMode.off;
@@ -697,6 +707,22 @@ class Player extends ChangeNotifier {
 
   void _indexTracks() {
     _library = {for (final track in tracks) track.id: track};
+    _scannedPlaylists.clear();
+    for (final track in tracks) {
+      final path = track.folderPath;
+      _scannedPlaylists
+          .putIfAbsent(
+            path,
+            () => LocalPlaylist(
+              'usb:$path',
+              track.playlistName,
+              [],
+              scanned: true,
+            ),
+          )
+          .ids
+          .add(track.id);
+    }
   }
 
   @override

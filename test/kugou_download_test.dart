@@ -178,6 +178,7 @@ void main() {
             final args = call.arguments as Map;
             expect(args['destination'], usbRoot);
             expect(args['hash'], hash);
+            expect(args['playlistName'], '歌单');
             return savedOnUsb.contains(args['quality']);
           case 'directory':
             return directory.path;
@@ -201,6 +202,7 @@ void main() {
             final args = call.arguments as Map;
             expect(args['destination'], usbRoot);
             expect(args['hash'], hash);
+            expect(args['playlistName'], '歌单');
             expect(args['title'], '测试曲目');
             expect(args['artist'], '测试歌手');
             if (outcome == 'complete') {
@@ -262,7 +264,12 @@ void main() {
         expect(song.durationMs, 30000);
         Future<KugouDownloadResult> download([
           KugouDownloadQuality quality = KugouDownloadQuality.standard,
-        ]) => api.download(song, destination!, quality: quality);
+        ]) => api.download(
+          song,
+          destination!,
+          playlistName: '歌单',
+          quality: quality,
+        );
         if (outcome == 'complete') {
           for (final quality in KugouDownloadQuality.values) {
             expect(await download(quality), KugouDownloadResult.saved);
