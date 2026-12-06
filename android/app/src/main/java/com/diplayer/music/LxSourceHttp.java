@@ -1,4 +1,4 @@
-package cn.yantu.music;
+package com.diplayer.music;
 
 import android.util.Base64;
 import org.json.JSONObject;

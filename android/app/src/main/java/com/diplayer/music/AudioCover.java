@@ -1,4 +1,4 @@
-package cn.yantu.music;
+package com.diplayer.music;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;

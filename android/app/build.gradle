@@ -8,10 +8,10 @@ def signingPassword = providers.environmentVariable('DIPLAYER_STORE_PASSWORD')
 def signingKeyPassword = providers.environmentVariable('DIPLAYER_KEY_PASSWORD')
 
 android {
-    namespace 'cn.yantu.music'
+    namespace 'com.diplayer.music'
     compileSdk 35
     defaultConfig {
-        applicationId 'cn.yantu.music'
+        applicationId 'com.diplayer.music'
         minSdkVersion(23)
         // Keep the car's existing system-bar contract.
         targetSdk 28
@@ -23,7 +23,7 @@ android {
             release {
                 storeFile file(signingStore.get())
                 storePassword signingPassword.get()
-                keyAlias 'yantu'
+                keyAlias 'diplayer'
                 keyPassword signingKeyPassword.get()
             }
         }

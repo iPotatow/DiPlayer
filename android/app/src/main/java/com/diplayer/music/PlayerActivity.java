@@ -1,4 +1,4 @@
-package cn.yantu.music;
+package com.diplayer.music;
 
 import android.content.*;
 import android.graphics.*;
@@ -8,7 +8,6 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.*;
 import android.provider.DocumentsContract;
-import android.webkit.*;
 import org.json.*;
 import java.io.*;
 import java.nio.ByteBuffer;
@@ -41,8 +40,6 @@ public class PlayerActivity extends FlutterActivity {
     private LxSourceRuntime lxSource;
     private MethodChannel.Result pendingDownloadPicker;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
-    private WebView resumeWebView;
-    private Runnable resumeTimeout;
     private final ExecutorService scanner = Executors.newSingleThreadExecutor();
     private final ExecutorService storageProbe = Executors.newSingleThreadExecutor();
     private final ExecutorService artwork = Executors.newFixedThreadPool(2);
@@ -181,7 +178,7 @@ public class PlayerActivity extends FlutterActivity {
         channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "diplayer/player");
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
-                case "ready": restoreResume(result); return;
+                case "ready": result.success(prefs.getString("resume", null)); return;
                 case "scan": scan(prefs.getString("tree", "")); break;
                 case "cancelScan": cancelScan(true); break;
                 case "catalog": result.success(prefs.getString("catalog", null)); return;
@@ -219,59 +216,6 @@ public class PlayerActivity extends FlutterActivity {
             }
             result.success(null);
         });
-    }
-
-    private void restoreResume(MethodChannel.Result result) {
-        String saved = prefs.getString("resume", null);
-        if (saved != null || prefs.getBoolean("resumeMigrated", false)) {
-            result.success(saved);
-            return;
-        }
-        // Version 1.6 stored the resume record under this WebView origin.
-        try {
-            resumeWebView = new WebView(this);
-            resumeWebView.getSettings().setJavaScriptEnabled(true);
-            resumeWebView.getSettings().setDomStorageEnabled(true);
-            resumeWebView.getSettings().setBlockNetworkLoads(true);
-            resumeWebView.setWebViewClient(new WebViewClient() {
-                @Override public void onPageFinished(WebView view, String url) {
-                    if (view != resumeWebView) return;
-                    view.evaluateJavascript("localStorage.getItem('resume')", raw -> {
-                        if (view != resumeWebView) return;
-                        String migrated = null;
-                        try {
-                            Object value = new JSONTokener(raw).nextValue();
-                            if (value instanceof String) {
-                                migrated = new JSONObject((String) value).toString();
-                            }
-                        } catch (JSONException | NullPointerException ignored) {}
-                        prefs.edit().putString("resume", migrated)
-                                .putBoolean("resumeMigrated", true).apply();
-                        finishResumeMigration();
-                        result.success(migrated);
-                    });
-                }
-            });
-            resumeTimeout = () -> {
-                finishResumeMigration();
-                result.success(null);
-            };
-            clock.postDelayed(resumeTimeout, 3500);
-            resumeWebView.loadDataWithBaseURL("https://yantu.local/index.html",
-                    "<!doctype html><title>DiPlayer</title>", "text/html", "UTF-8", null);
-        } catch (RuntimeException error) {
-            finishResumeMigration();
-            result.success(null);
-        }
-    }
-
-    private void finishResumeMigration() {
-        if (resumeTimeout != null) clock.removeCallbacks(resumeTimeout);
-        if (resumeWebView != null) {
-            WebView view = resumeWebView;
-            resumeWebView = null;
-            view.destroy();
-        }
     }
 
     private byte[] cover(String id) {
@@ -894,7 +838,6 @@ public class PlayerActivity extends FlutterActivity {
         cancelScan(false);
         if (receiverRegistered) unregisterReceiver(mediaChanges);
         clock.removeCallbacksAndMessages(null);
-        finishResumeMigration();
         if (lxSource != null) lxSource.close();
         if (downloadChannel != null) downloadChannel.setMethodCallHandler(null);
         downloads.shutdownNow();

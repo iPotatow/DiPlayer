@@ -1,4 +1,4 @@
-package cn.yantu.music;
+package com.diplayer.music;
 
 import android.content.Context;
 import android.content.SharedPreferences;

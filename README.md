@@ -6,9 +6,9 @@
 
 ## 安装与使用
 
-[下载 DiPlayer 1.7.7 ARM64 测试 APK](dist/DiPlayer-1.7.7-arm64-test-signed.apk)
+[下载 DiPlayer ARM64 Release](https://github.com/iPotatow/DiPlayer/actions/workflows/flutter-android.yml)
 
-测试包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车机。使用原发布证书签名的版本需要同签名的 APK 才能覆盖安装。界面按 **1920 × 1080 横屏**设计。
+ARM64 包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车机。从新版开始，DiPlayer 使用应用 ID `com.diplayer.music`，安装时会与迁移前的版本并存，需要重新授权音乐目录。界面按 **1920 × 1080 横屏**设计。
 
 1. 安装 APK，插入装有音乐的 U 盘。
 2. 打开 DiPlayer，点击「选择音乐目录」，授权 U 盘上的音乐文件夹。
@@ -27,7 +27,7 @@
 
 在「曲库 → 收藏与歌单 → 我的酷狗歌单」中，用手机酷狗音乐概念版扫码确认，即可联网查看自建和收藏的歌单。登录凭证由 Android 系统密钥库加密保存在本机，可在歌单页退出登录。
 
-在最新源码构建中，歌单详情的「更换音源」支持填写兼容酷狗（`kg`）的洛雪音源 HTTPS 链接。默认使用经校验的 [Hello World 音源](https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js)。仓库内的 1.7.7 测试 APK 使用 `.js` 文件导入方式。
+歌单详情的「更换音源」支持填写兼容酷狗（`kg`）的洛雪音源 HTTPS 链接。默认使用经校验的 [Hello World 音源](https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js)。
 
 按音源提供的音质将单曲或整张歌单保存到 U 盘的「酷狗下载」文件夹。同一首歌的同一音质只保存一份。
 
