@@ -865,92 +865,37 @@ class _DeckState extends State<Deck>
   Widget carPlaybackBar(Track track, {required bool showTrack}) => Padding(
     padding: const EdgeInsets.fromLTRB(carPageGutter, 0, carPageGutter, 14),
     child: Material(
-      type: MaterialType.transparency,
+      color: surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: surfaceOutline),
+      ),
       child: Row(
         key: const ValueKey('car-playback-controls'),
         children: [
-          Ink(
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: surfaceOutline),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: '上一首',
-                  onPressed: player.available ? () => player.step(-1) : null,
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size.square(58),
-                    foregroundColor: ink,
-                  ),
-                  icon: const Icon(DeckIcons.prev, size: 30),
-                ),
-                IconButton(
-                  tooltip: player.playing ? '暂停' : '播放',
-                  onPressed: player.available ? player.toggle : null,
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size.square(64),
-                    backgroundColor: accent,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: selected,
-                    disabledForegroundColor: muted,
-                  ),
-                  icon: Icon(
-                    player.playing ? DeckIcons.pause : DeckIcons.play,
-                    size: 32,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '下一首',
-                  onPressed: player.available ? () => player.step(1) : null,
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size.square(58),
-                    foregroundColor: ink,
-                  ),
-                  icon: const Icon(DeckIcons.next, size: 30),
-                ),
-              ],
-            ),
+          transport(gap: 0, size: 64, sideSize: 58),
+          const SizedBox(
+            height: 26,
+            width: 16,
+            child: VerticalDivider(width: 16, color: line),
           ),
-          const SizedBox(width: 8),
-          Ink(
-            decoration: BoxDecoration(
-              color: paper,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: SizedBox.square(dimension: 54, child: playbackModeButton()),
-          ),
-          const SizedBox(width: 8),
-          Ink(
-            decoration: BoxDecoration(
-              color: paper,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: SizedBox.square(dimension: 54, child: queueButton()),
-          ),
+          SizedBox.square(dimension: 48, child: playbackModeButton()),
+          SizedBox.square(dimension: 48, child: queueButton()),
           const SizedBox(width: 12),
           if (showTrack)
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: SizedBox(
-                  width: 260,
-                  height: 54,
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      color: paper,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: playbackDetails(track, coverSize: 44, titleSize: 18),
-                  ),
+                  width: 256,
+                  height: 52,
+                  child: playbackDetails(track, coverSize: 40, titleSize: 17),
                 ),
               ),
             )
           else
             const Spacer(),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           if (showTrack)
             SizedBox(
               width: 320,
@@ -2202,30 +2147,11 @@ class _DeckState extends State<Deck>
       coverSize: compact ? 42 : 56,
       titleSize: compact ? 17 : 22,
     );
-    final progress = Row(
-      children: [
-        ValueListenableBuilder(
-          valueListenable: player.timing,
-          builder: (_, _, _) => Text(
-            formatTime(player.position),
-            style: const TextStyle(
-              color: muted,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Progress(player, compact: true, key: ValueKey(track.id)),
-        ),
-        if (!compact) ...[
-          const SizedBox(width: 8),
-          Text(
-            formatTime(player.duration),
-            style: const TextStyle(color: muted),
-          ),
-        ],
-      ],
+    final progress = Progress(
+      player,
+      key: ValueKey(track.id),
+      compact: true,
+      showDuration: !compact,
     );
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -2234,35 +2160,36 @@ class _DeckState extends State<Deck>
         edge(width),
         compact ? 6 : 12,
       ),
-      child: DecoratedBox(
-        decoration: relief(18),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 8 : 18,
-              vertical: compact ? 3 : 10,
-            ),
-            child: Row(
-              children: [
-                if (compact)
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [details, progress],
-                    ),
-                  )
-                else ...[
-                  Expanded(flex: 3, child: details),
-                  const SizedBox(width: 20),
-                  Expanded(flex: 5, child: progress),
-                ],
-                SizedBox(width: compact ? 10 : 24),
-                transport(gap: compact ? 3 : 14),
-                SizedBox(width: compact ? 4 : 18),
-                queueButton(),
+      child: Material(
+        color: surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: surfaceOutline),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 18,
+            vertical: compact ? 3 : 10,
+          ),
+          child: Row(
+            children: [
+              if (compact)
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [details, progress],
+                  ),
+                )
+              else ...[
+                Expanded(flex: 3, child: details),
+                const SizedBox(width: 20),
+                Expanded(flex: 5, child: progress),
               ],
-            ),
+              SizedBox(width: compact ? 10 : 24),
+              transport(gap: compact ? 3 : 14),
+              SizedBox(width: compact ? 4 : 18),
+              queueButton(),
+            ],
           ),
         ),
       ),
@@ -2445,24 +2372,30 @@ class _DeckState extends State<Deck>
 
   Widget queueButton() => IconButton(
     tooltip: '播放队列',
+    isSelected: queueOpen,
     onPressed: () => setQueue(!queueOpen),
-    icon: const Icon(DeckIcons.queue),
+    style: IconButton.styleFrom(
+      foregroundColor: queueOpen ? accentInk : muted,
+      backgroundColor: queueOpen ? highlight : Colors.transparent,
+    ),
+    icon: const Icon(DeckIcons.queue, size: 22),
   );
 
-  Widget transport({double gap = 20, double size = 52, bool enabled = true}) =>
+  Widget transport({double gap = 12, double size = 52, double sideSize = 48}) =>
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           transportButton(
             DeckIcons.prev,
             '上一首',
-            enabled && player.available ? () => player.step(-1) : null,
+            player.available ? () => player.step(-1) : null,
+            size: sideSize,
           ),
           SizedBox(width: gap),
           transportButton(
             player.playing ? DeckIcons.pause : DeckIcons.play,
             player.playing ? '暂停' : '播放',
-            enabled && player.available ? player.toggle : null,
+            player.available ? player.toggle : null,
             size: size,
             primary: true,
           ),
@@ -2470,7 +2403,8 @@ class _DeckState extends State<Deck>
           transportButton(
             DeckIcons.next,
             '下一首',
-            enabled && player.available ? () => player.step(1) : null,
+            player.available ? () => player.step(1) : null,
+            size: sideSize,
           ),
         ],
       );
@@ -2479,28 +2413,34 @@ class _DeckState extends State<Deck>
     IconData icon,
     String label,
     VoidCallback? activate, {
-    double size = 48,
+    required double size,
     bool primary = false,
-  }) => IconButton(
-    tooltip: label,
-    onPressed: activate,
-    style:
-        IconButton.styleFrom(
-          fixedSize: Size.square(size),
-          foregroundColor: primary ? Colors.white : ink,
-          padding: EdgeInsets.zero,
-        ).copyWith(
-          backgroundBuilder: (context, states, child) => DecoratedBox(
-            decoration: relief(
-              size,
-              color: primary && activate != null ? accent : surface,
-              pressed: states.contains(WidgetState.pressed),
-            ),
-            child: child,
-          ),
-        ),
-    icon: Icon(icon, size: size * .44),
-  );
+  }) {
+    final glyph = Icon(icon, size: size * (primary ? .42 : .40));
+    return IconButton(
+      tooltip: label,
+      onPressed: activate,
+      style: IconButton.styleFrom(
+        fixedSize: Size.square(size),
+        foregroundColor: primary ? Colors.white : ink,
+        disabledForegroundColor: muted,
+        padding: EdgeInsets.zero,
+        overlayColor: primary ? accentInk : ink,
+      ),
+      icon: primary
+          ? SizedBox.square(
+              dimension: size - 10,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: activate == null ? selected : accentInk,
+                  shape: BoxShape.circle,
+                ),
+                child: glyph,
+              ),
+            )
+          : glyph,
+    );
+  }
 
   Widget trackRow(
     Track track,
@@ -2665,11 +2605,13 @@ class Progress extends StatefulWidget {
     this.player, {
     this.compact = false,
     this.car = false,
+    this.showDuration = true,
     super.key,
   });
   final Player player;
   final bool compact;
   final bool car;
+  final bool showDuration;
 
   @override
   State<Progress> createState() => _ProgressState();
@@ -2733,11 +2675,10 @@ class _ProgressState extends State<Progress> {
             }
           : null,
     );
-    if (widget.compact && !widget.car) {
-      return SizedBox(height: 24, child: slider);
-    }
     final timeStyle = TextStyle(
-      color: widget.car ? muted : null,
+      color: muted,
+      fontSize: widget.compact ? 12 : 13,
+      fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final durationLabel = Text(formatTime(end), style: timeStyle);
@@ -2745,27 +2686,34 @@ class _ProgressState extends State<Progress> {
       alignment: AlignmentDirectional.centerStart,
       children: [
         ExcludeSemantics(child: Opacity(opacity: 0, child: durationLabel)),
-        Text(formatTime(value.round()), style: timeStyle),
+        Text(formatTime(value.round()), style: timeStyle.copyWith(color: ink)),
       ],
     );
-    if (widget.car) {
-      return SizedBox(
-        height: 54,
+    return Padding(
+      padding: EdgeInsets.only(right: widget.car ? 14 : 0),
+      child: SizedBox(
+        height: widget.car ? 54 : (widget.compact ? 28 : 44),
         child: Row(
           children: [
             elapsedLabel,
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: SizedBox.expand(
                 child: SliderTheme(
                   data: SliderTheme.of(context).copyWith(
-                    trackHeight: 5,
+                    trackHeight: widget.compact ? 3 : 4,
                     trackShape: const RoundedRectSliderTrackShape(),
-                    activeTrackColor: accent.withValues(alpha: .55),
-                    inactiveTrackColor: surfaceOutline,
-                    thumbColor: accent.withValues(alpha: .75),
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 5,
+                    activeTrackColor: accentInk,
+                    inactiveTrackColor: line,
+                    disabledActiveTrackColor: muted,
+                    disabledInactiveTrackColor: surfaceOutline,
+                    thumbColor: accentInk,
+                    overlayColor: selected.withValues(alpha: .68),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 12,
+                    ),
+                    thumbShape: RoundSliderThumbShape(
+                      enabledThumbRadius: widget.compact ? 4 : 5,
                       disabledThumbRadius: 3,
                     ),
                   ),
@@ -2773,44 +2721,13 @@ class _ProgressState extends State<Progress> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            durationLabel,
+            if (widget.showDuration) ...[
+              const SizedBox(width: 8),
+              durationLabel,
+            ],
           ],
         ),
-      );
-    }
-    return Row(
-      children: [
-        elapsedLabel,
-        Expanded(
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: CustomPaint(
-                    painter: PlaybackWave(
-                      value / maximum,
-                      widget.player.playing,
-                    ),
-                  ),
-                ),
-              ),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  activeTrackColor: Colors.transparent,
-                  inactiveTrackColor: Colors.transparent,
-                  disabledActiveTrackColor: Colors.transparent,
-                  disabledInactiveTrackColor: Colors.transparent,
-                ),
-                child: slider,
-              ),
-            ],
-          ),
-        ),
-        durationLabel,
-      ],
+      ),
     );
   }
 }
@@ -2937,40 +2854,6 @@ class _LyricsViewState extends State<LyricsView> {
       );
     },
   );
-}
-
-class PlaybackWave extends CustomPainter {
-  const PlaybackWave(this.played, this.isPlaying);
-  final double played;
-  final bool isPlaying;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final middle = size.height / 2;
-    final path = Path()..moveTo(0, middle);
-    final cycles = math.max(1, (size.width / 22).round());
-    for (var i = 1; i <= cycles * 8; i++) {
-      final phase = i / (cycles * 8);
-      final height = isPlaying
-          ? math.sin(phase * cycles * 2 * math.pi) * 2.5
-          : 0.0;
-      path.lineTo(size.width * phase, middle + height);
-    }
-    final brush = Paint()
-      ..color = const Color(0xffa4a4ad)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(path, brush);
-    canvas.save();
-    canvas.clipRect(Rect.fromLTWH(0, 0, size.width * played, size.height));
-    brush.color = accent;
-    canvas.drawPath(path, brush);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(PlaybackWave oldDelegate) =>
-      played != oldDelegate.played || isPlaying != oldDelegate.isPlaying;
 }
 
 class CoverTint extends StatefulWidget {

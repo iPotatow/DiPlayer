@@ -185,7 +185,11 @@ void main() {
           () => messenger.setMockMethodCallHandler(Player.channel, null),
         );
 
-        Future<void> emit(String type, Object value) async {
+        Future<void> emit(
+          String type,
+          Object value, {
+          bool settle = true,
+        }) async {
           await messenger.handlePlatformMessage(
             Player.channel.name,
             const StandardMethodCodec().encodeMethodCall(
@@ -193,7 +197,11 @@ void main() {
             ),
             (_) {},
           );
-          await tester.pumpAndSettle();
+          if (settle) {
+            await tester.pumpAndSettle();
+          } else {
+            await tester.pump();
+          }
         }
 
         await tester.pumpWidget(const DiPlayer());
@@ -261,6 +269,36 @@ void main() {
           final controls = find.byKey(const ValueKey('car-playback-controls'));
           expect(controls, findsOneWidget);
           homePlayButton = tester.getRect(transport);
+          final progress = tester.getRect(find.byType(Progress));
+          final queue = tester.getRect(playbackQueue);
+
+          await tester.tap(transport);
+          await emit(
+            'time',
+            jsonEncode({
+              'id': 'b',
+              'playing': true,
+              'duration': 24000,
+              'ms': 6230,
+            }),
+            settle: false,
+          );
+          final pause = find.byTooltip('暂停');
+          expect(tester.getRect(pause), homePlayButton);
+          expect(tester.getRect(find.byType(Progress)), progress);
+          expect(tester.getRect(playbackQueue), queue);
+          await tester.tap(pause);
+          await emit(
+            'time',
+            jsonEncode({
+              'id': 'b',
+              'playing': false,
+              'duration': 24000,
+              'ms': 6230,
+            }),
+          );
+          expect(tester.getRect(transport), homePlayButton);
+          expect(calls.where((call) => call.method == 'toggle'), hasLength(2));
           expect(tester.getRect(playbackQueue).bottom * 1.5, lessThan(984));
           await tester.tap(find.text('歌单 A').hitTestable());
           await tester.pumpAndSettle();
