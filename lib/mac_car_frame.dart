@@ -50,7 +50,11 @@ class MacCarFrame extends StatelessWidget {
                     const _StaticBar(
                       height: 64,
                       background: Color(0xff101516),
-                      icons: [Icons.home_outlined, Icons.grid_view_rounded, Icons.music_note_outlined],
+                      icons: [
+                        Icons.home_outlined,
+                        Icons.grid_view_rounded,
+                        Icons.music_note_outlined,
+                      ],
                     ),
                   ],
                 ),
