@@ -1,29 +1,51 @@
-name: DiPlayer ARM64
+name: DiPlayer CI and Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      source_run_id:
-        description: 'Successful main build run to publish. Leave empty for a build only.'
-        type: string
-        required: false
-      release_notes:
-        description: 'Release notes to show in DiPlayer.'
-        type: string
-        required: false
-      publish_macos:
-        description: 'Also publish the notarized macOS installer from this run.'
-        type: boolean
-        default: false
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Release notes
+        type: string
+        required: true
+      publish_updates:
+        description: Also publish to the in-app update server
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    if: github.event_name != 'workflow_dispatch' || inputs.source_run_id == ''
+  validate:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version: //p' pubspec.yaml)
+          [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([1-9][0-9]*)$ ]]
+          echo "name=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "build=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.9'
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+      - run: node --test updates/worker.test.mjs
+
+  android:
+    if: github.event_name == 'workflow_dispatch'
+    needs: validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,14 +56,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.38.9'
-      - name: Set up Android SDK tools
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+          cache: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
-      - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
+      - run: flutter pub get --enforce-lockfile
       - name: Build signed ARM64 release APK
         shell: bash
         env:
@@ -61,31 +81,53 @@ jobs:
           export DIPLAYER_KEYSTORE
           printf '%s' "$DIPLAYER_KEYSTORE_BASE64" | base64 --decode > "$DIPLAYER_KEYSTORE"
           unset DIPLAYER_KEYSTORE_BASE64
-          flutter build apk --release --target-platform android-arm64
-      - name: Verify release APK signature
+          flutter build apk --no-pub --release --target-platform android-arm64
+      - name: Verify and stage the APK
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          BUILD: ${{ needs.validate.outputs.build }}
         run: |
-          "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0/apksigner" \
-            verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+          tools="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          "$tools/apksigner" verify --print-certs "$apk"
+          python3 - "$apk" "$tools/aapt" "$BUILD" "$VERSION" <<'PYTHON'
+          from sys import argv
+          from updates.publish import android_version
+
+          if android_version(*argv[1:3]) != tuple(argv[3:]):
+              raise SystemExit("APK version does not match pubspec.yaml")
+          PYTHON
+          cp "$apk" "DiPlayer-$VERSION-Android-arm64.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: DiPlayer-Flutter-arm64-release
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: android-arm64
+          path: DiPlayer-*-Android-arm64.apk
           if-no-files-found: error
 
   macos:
-    if: github.event_name != 'workflow_dispatch' || inputs.source_run_id == ''
+    if: github.event_name == 'workflow_dispatch'
+    needs: validate
     runs-on: macos-15
+    outputs:
+      notarized: ${{ steps.distribution.outputs.packaged }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.38.9'
           architecture: arm64
+          cache: true
       - run: tool/build_macos.sh
-      - name: Verify application launch
+      - name: Verify app version and launch
         shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          BUILD: ${{ needs.validate.outputs.build }}
         run: |
           app="$PWD/build/macos/Build/Products/Release/DiPlayer.app"
+          plist="$app/Contents/Info.plist"
+          [[ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" == "$VERSION" ]]
+          [[ "$(plutil -extract CFBundleVersion raw -o - "$plist")" == "$BUILD" ]]
           open -n "$app"
           for attempt in {1..15}; do
             if pgrep -x DiPlayer >/dev/null; then
@@ -96,11 +138,6 @@ jobs:
             sleep 1
           done
           exit 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DiPlayer-macOS-arm64
-          path: build/macos/artifacts/DiPlayer-macOS-arm64.zip
-          if-no-files-found: error
       - name: Sign and notarize production installer
         id: distribution
         shell: bash
@@ -131,67 +168,91 @@ jobs:
             --apple-id "$MACOS_NOTARY_APPLE_ID" --team-id "$MACOS_NOTARY_TEAM_ID" --password "$MACOS_NOTARY_PASSWORD"
           tool/package_macos.sh
           echo "packaged=true" >> "$GITHUB_OUTPUT"
+      - name: Stage macOS ZIP and optional notarized installer
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          NOTARIZED: ${{ steps.distribution.outputs.packaged }}
+        run: |
+          cp build/macos/artifacts/DiPlayer-macOS-arm64.zip "DiPlayer-$VERSION-macOS-arm64.zip"
+          if [[ "$NOTARIZED" == true ]]; then
+            cp build/macos/artifacts/DiPlayer-macOS-arm64.pkg "DiPlayer-$VERSION-macOS-arm64.pkg"
+          fi
       - uses: actions/upload-artifact@v4
-        if: steps.distribution.outputs.packaged == 'true'
         with:
-          name: DiPlayer-macOS-arm64-notarized
+          name: macos-arm64
           path: |
-            build/macos/artifacts/DiPlayer-macOS-arm64.pkg
-            build/macos/artifacts/macos.version
-            build/macos/artifacts/macos.build
+            DiPlayer-*-macOS-arm64.zip
+            DiPlayer-*-macOS-arm64.pkg
           if-no-files-found: error
 
-  publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.source_run_id != ''
+  release:
+    needs: [validate, android, macos]
     runs-on: ubuntu-latest
     permissions:
-      actions: read
+      contents: write
+    concurrency:
+      group: diplayer-release-${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-arm64'
+          merge-multiple: true
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          NOTARIZED: ${{ needs.macos.outputs.notarized }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        working-directory: release
+        run: |
+          apk="DiPlayer-$VERSION-Android-arm64.apk"
+          zip="DiPlayer-$VERSION-macOS-arm64.zip"
+          pkg="DiPlayer-$VERSION-macOS-arm64.pkg"
+          tag="v$VERSION"
+          files=("$apk" "$zip")
+          if [[ "$NOTARIZED" == true ]]; then files+=("$pkg"); fi
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          if git ls-remote --exit-code --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/tags/$tag"; then
+            echo "::error::Tag $tag already exists"
+            exit 1
+          else
+            status=$?
+            [[ "$status" == 2 ]]
+          fi
+          gh release create "$tag" "${files[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "DiPlayer $VERSION" --notes "$RELEASE_NOTES"
+
+  update-server:
+    if: inputs.publish_updates
+    needs: [validate, macos, release]
+    runs-on: ubuntu-latest
+    permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
-      - name: Check signed build source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_RUN_ID: ${{ inputs.source_run_id }}
-        run: |
-          [[ "$BUILD_RUN_ID" =~ ^[0-9]+$ ]] || exit 1
-          build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID")
-          source_commit=$(jq -er --arg repo "$GITHUB_REPOSITORY_ID" '
-            select(.conclusion == "success" and .head_branch == "main"
-              and .path == ".github/workflows/flutter-android.yml"
-              and (.head_repository.id | tostring) == $repo
-              and (.event == "push" or .event == "workflow_dispatch")) | .head_sha
-          ' <<< "$build")
-          if [[ "$source_commit" != "$GITHUB_SHA" ]]; then
-            git fetch --depth=1 origin "$source_commit"
-            git diff --exit-code "$source_commit" "$GITHUB_SHA" -- android assets lib macos tool pubspec.yaml pubspec.lock
-          fi
       - uses: actions/download-artifact@v4
         with:
-          name: DiPlayer-Flutter-arm64-release
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.source_run_id }}
+          pattern: '*-arm64'
+          merge-multiple: true
+          path: release
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: platform-tools
-      - run: sdkmanager 'build-tools;35.0.0'
-      - uses: actions/download-artifact@v4
-        if: inputs.publish_macos
-        with:
-          name: DiPlayer-macOS-arm64-notarized
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.source_run_id }}
-          path: macos-publish
-      - name: Publish latest release to R2
+          packages: build-tools;35.0.0
+      - name: Publish verified installers to R2
         env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          BUILD: ${{ needs.validate.outputs.build }}
+          NOTARIZED: ${{ needs.macos.outputs.notarized }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
-          android_tools="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0"
-          "$android_tools/apksigner" verify --print-certs app-release.apk
-          python3 updates/publish.py app-release.apk "$android_tools/aapt"
-      - name: Publish macOS installer to R2
-        if: inputs.publish_macos
-        env:
-          RELEASE_NOTES: ${{ inputs.release_notes }}
-        run: python3 updates/publish.py --macos macos-publish/DiPlayer-macOS-arm64.pkg "$(cat macos-publish/macos.version)" "$(cat macos-publish/macos.build)"
+          tools="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0"
+          apk="release/DiPlayer-$VERSION-Android-arm64.apk"
+          "$tools/apksigner" verify --print-certs "$apk"
+          python3 updates/publish.py "$apk" "$tools/aapt"
+          if [[ "$NOTARIZED" == true ]]; then
+            python3 updates/publish.py --macos "release/DiPlayer-$VERSION-macOS-arm64.pkg" "$VERSION" "$BUILD"
+          fi

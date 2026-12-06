@@ -6,7 +6,7 @@
 
 ## 安装与使用
 
-[下载 DiPlayer ARM64 Release](https://github.com/iPotatow/DiPlayer/actions/workflows/flutter-android.yml)
+[下载 DiPlayer ARM64](https://github.com/iPotatow/DiPlayer/releases/latest)
 
 支持在线更新的版本可从车机首页打开「检查更新」，无需输入口令。安装由 Android 系统确认。
 
@@ -46,7 +46,7 @@ flutter test
 flutter build apk --debug --target-platform android-arm64
 ```
 
-调试包生成于 `build/app/outputs/flutter-apk/app-debug.apk`。正式签名、发布流程和待验证的实车项目见[项目交接](项目交接.md)。
+调试包生成于 `build/app/outputs/flutter-apk/app-debug.apk`。
 
 ## 许可证
 
@@ -58,6 +58,8 @@ Mac 版和车机版共用 Flutter 界面、播放器状态、曲库界面、歌�
 
 使用 Apple 芯片 Mac、Xcode 和 Flutter 3.38.9，在仓库根目录运行 `tool/build_macos.sh`。脚本产出 `build/macos/artifacts/DiPlayer-macOS-arm64.zip`，内含 `DiPlayer.app`。直接构建的包适合本机测试。日常开发可运行 `script/build_and_run.sh` 构建并打开应用。
 
-现有 GitHub Actions 工作流在同一次运行里构建 Android ARM64 和 macOS ARM64。公开分发的 Mac 安装器由 `tool/package_macos.sh` 签名并公证。构建机需要 Developer ID Application 和 Developer ID Installer 证书，以及 notarytool 凭证。工作流读取 `MACOS_IDENTITIES_P12`、`MACOS_P12_PASSWORD`、`MACOS_NOTARY_APPLE_ID`、`MACOS_NOTARY_PASSWORD` 密钥，以及 `MACOS_APPLICATION_IDENTITY`、`MACOS_INSTALLER_IDENTITY`、`MACOS_NOTARY_TEAM_ID` 变量。签名配置齐备时，同一次构建会附带已公证的 `.pkg`。
+推送到 `main` 会运行静态分析和测试。在 Actions 中手动运行 [DiPlayer CI and Release](https://github.com/iPotatow/DiPlayer/actions/workflows/flutter-android.yml)，选择 `main` 并填写发布说明。通过检查后，工作流按 `pubspec.yaml` 的版本创建 `vX.Y.Z` 标签和 GitHub Release，附上已签名的 Android ARM64 APK、macOS ARM64 ZIP 和 SHA-256 校验文件。Android 签名使用 `DIPLAYER_KEYSTORE_BASE64`、`DIPLAYER_STORE_PASSWORD` 和 `DIPLAYER_KEY_PASSWORD`。
 
-Mac 检查更新使用独立的 `/macos/latest.json` 路由。启用前需部署本仓库的更新 Worker。在工作流选择已有成功构建并勾选 `publish_macos` 后，安卓 APK 和 Mac 安装器分别发布到各自的更新入口。Mac 更新下载完成后由系统安装器确认。
+用于公开分发的 Mac 安装器由 `tool/package_macos.sh` 签名并公证。构建机需要 Developer ID Application 和 Developer ID Installer 证书，以及 notarytool 凭证。工作流读取 `MACOS_IDENTITIES_P12`、`MACOS_P12_PASSWORD`、`MACOS_NOTARY_APPLE_ID`、`MACOS_NOTARY_PASSWORD` 密钥，以及 `MACOS_APPLICATION_IDENTITY`、`MACOS_INSTALLER_IDENTITY`、`MACOS_NOTARY_TEAM_ID` 变量。签名配置齐备时，同一次构建会附带已公证的 `.pkg`。
+
+Mac 检查更新使用独立的 `/macos/latest.json` 路由。启用前需部署本仓库的更新 Worker。手动运行工作流时勾选 `publish_updates`，GitHub Release 发布后会同步安卓 APK 和可用的公证 Mac 安装器到各自的更新入口。Mac 更新下载完成后由系统安装器确认。
