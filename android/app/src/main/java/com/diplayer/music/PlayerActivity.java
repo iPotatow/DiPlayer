@@ -125,15 +125,27 @@ public class PlayerActivity extends FlutterActivity {
 
             DisplayMetrics display = new DisplayMetrics();
             getWindowManager().getDefaultDisplay().getRealMetrics(display);
-            boolean measuredCarDisplay = display.widthPixels == CAR_DISPLAY_WIDTH
-                    && display.heightPixels == CAR_DISPLAY_HEIGHT;
-            // DiLink can position the Flutter window inside a bar and still report the full inset.
-            // Its measured app area is [84, 984) in physical display coordinates.
-            // The measured top only caps a real reported inset; it never creates a missing bar.
-            int contentTop = measuredCarDisplay ? CAR_STATUS_BAR : visible.top;
-            int contentBottom = CAR_DISPLAY_HEIGHT - CAR_NAVIGATION_BAR;
+            // DiLink may expose a cropped app surface while still reporting full system
+            // insets. Screen coordinates can also be relative to that cropped surface.
+            // Recognize the car by its display width/aspect, including scaled 1080p modes.
+            float scale = display.widthPixels / (float) CAR_DISPLAY_WIDTH;
+            int carHeight = Math.round(CAR_DISPLAY_HEIGHT * scale);
+            int carTop = Math.round(CAR_STATUS_BAR * scale);
+            int carBottom = Math.round(CAR_NAVIGATION_BAR * scale);
+            int appHeight = carHeight - carTop - carBottom;
+            int tolerance = Math.max(2, Math.round(4 * scale));
+            boolean measuredCarDisplay = display.widthPixels >= 1200
+                    && (Math.abs(display.heightPixels - carHeight) <= tolerance
+                        || Math.abs(display.heightPixels - appHeight) <= tolerance);
+            int contentTop = measuredCarDisplay ? carTop : visible.top;
+            int contentBottom = measuredCarDisplay ? carHeight - carBottom : visible.bottom;
             int remainingTop = Math.max(0, contentTop - location[1]);
             int remainingBottom = Math.max(0, location[1] + view.getHeight() - contentBottom);
+            if (measuredCarDisplay && Math.abs(view.getHeight() - appHeight) <= tolerance) {
+                // Both bars already occupy space outside the Flutter surface.
+                remainingTop = 0;
+                remainingBottom = 0;
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 int statusType = WindowInsets.Type.statusBars();
                 Insets status = insets.getInsets(statusType);
@@ -145,15 +157,15 @@ public class PlayerActivity extends FlutterActivity {
                     int navigationType = WindowInsets.Type.navigationBars();
                     Insets navigation = insets.getInsets(navigationType);
                     builder.setInsets(navigationType, Insets.of(navigation.left, navigation.top,
-                            navigation.right, remainingBottom));
+                            navigation.right, Math.min(navigation.bottom, remainingBottom)));
                 }
                 insets = builder.build();
             } else {
                 int reportedTop = insets.getSystemWindowInsetTop();
                 int reportedBottom = insets.getSystemWindowInsetBottom();
                 // Legacy Flutter receives the keyboard via the same bottom inset as the system bars.
-                int bottom = measuredCarDisplay && reportedBottom <= CAR_NAVIGATION_BAR
-                        ? remainingBottom : reportedBottom;
+                int bottom = measuredCarDisplay && reportedBottom <= carBottom + tolerance
+                        ? Math.min(remainingBottom, reportedBottom) : reportedBottom;
                 insets = insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(),
                         Math.min(remainingTop, reportedTop),
                         insets.getSystemWindowInsetRight(), bottom);

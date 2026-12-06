@@ -92,6 +92,33 @@ class DiPlayer extends StatelessWidget {
         style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
       ),
     ),
+    builder: (context, child) {
+      final media = MediaQuery.of(context);
+      // A cropped DiLink surface has the 1920:900 app-area ratio, not
+      // the full 1920:1080 display ratio. Some firmware still forwards
+      // the original system-bar padding to Flutter.
+      final scale = media.size.width / 1920;
+      final cropped = media.size.width >= 900 &&
+          (media.size.height - 900 * scale).abs() <= 4 * scale;
+      bool stale(double inset, double expected) =>
+          inset > 0 && (inset - expected * scale).abs() <= 4 * scale;
+      final top = cropped && stale(media.viewPadding.top, 84);
+      final bottom = cropped && stale(media.viewPadding.bottom, 96);
+      if (!top && !bottom) return child!;
+      return MediaQuery(
+        data: media.copyWith(
+          padding: media.padding.copyWith(
+            top: top ? 0 : null,
+            bottom: bottom ? 0 : null,
+          ),
+          viewPadding: media.viewPadding.copyWith(
+            top: top ? 0 : null,
+            bottom: bottom ? 0 : null,
+          ),
+        ),
+        child: child!,
+      );
+    },
     home: const DecoratedBox(decoration: windowBackdrop, child: Deck()),
   );
 }
@@ -1427,7 +1454,7 @@ class _DeckState extends State<Deck>
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: selection == null
                   ? ListView(
-                      shrinkWrap: panelWidth != null,
+                      shrinkWrap: false,
                       children: [
                         ListTile(
                           minTileHeight: 64,
@@ -1884,8 +1911,7 @@ class _DeckState extends State<Deck>
           if (player.tracks.isNotEmpty &&
               (player.loading || player.error != null))
             scanStatus(),
-          Flexible(
-            fit: panelWidth == null ? FlexFit.tight : FlexFit.loose,
+          Expanded(
             child: ReliefPanel(
               flat: panelWidth != null,
               padding: EdgeInsets.symmetric(
