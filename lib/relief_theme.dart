@@ -25,7 +25,6 @@ const carSectionTop = 18.0;
 extension CarInputDecoration on InputDecoration {
   InputDecoration withoutAndroidHover(BuildContext context) {
     final theme = Theme.of(context);
-    if (theme.platform != TargetPlatform.android) return this;
 
     final shape = border ?? const UnderlineInputBorder();
     final colors = theme.colorScheme;
