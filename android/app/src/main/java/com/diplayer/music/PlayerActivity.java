@@ -161,9 +161,13 @@ public class PlayerActivity extends FlutterActivity {
         });
         content.addOnLayoutChangeListener((view, left, top, right, bottom,
                 oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (top != oldTop || bottom != oldBottom) view.requestApplyInsets();
+            // The initial layout can keep identical local bounds while its screen origin changes.
+            // Re-dispatch after layout so Flutter receives only the remaining system insets.
+            if (top != oldTop || bottom != oldBottom || !view.isLaidOut()) {
+                view.post(view::requestApplyInsets);
+            }
         });
-        content.requestApplyInsets();
+        content.post(content::requestApplyInsets);
     }
 
     @Override public void configureFlutterEngine(FlutterEngine engine) {
