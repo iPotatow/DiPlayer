@@ -181,6 +181,31 @@ void main() {
     expect(api.downloaded, [('测试曲目', KugouDownloadQuality.high)]);
   });
 
+  testWidgets('Uses the best known quality for an individual song', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      _store,
+      (_) async => jsonEncode(_session.toJson()),
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(_store, null));
+    final api = _PlaylistApi(
+      downloadsEnabled: true,
+      songQualities: const {'320k': {}},
+    )..sourceUrl = 'https://audio.test/source.js';
+    await tester.pumpWidget(MaterialApp(home: KugouPage(createApi: () => api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的自建歌单'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('FLAC 无损'), findsOneWidget);
+    await tester.tap(find.byTooltip('下载到 U 盘'));
+    await tester.pumpAndSettle();
+    expect(api.downloaded, [('测试曲目', KugouDownloadQuality.high)]);
+    expect(find.textContaining('320 kbps 已下载'), findsOneWidget);
+  });
+
   testWidgets('Downloads a song and reports a batch spanning multiple pages', (
     tester,
   ) async {
@@ -296,10 +321,12 @@ class _PlaylistApi extends KugouPlaylistApi {
     this.status = KugouQrStatus.confirm,
     this.downloadsEnabled = false,
     this.sourceQualities = KugouDownloadQuality.values,
+    this.songQualities = const {},
   });
 
   final bool downloadsEnabled;
   final List<KugouDownloadQuality> sourceQualities;
+  final Map<String, Map<String, Object?>> songQualities;
   final songPages = <int>[];
   final downloaded = <(String, KugouDownloadQuality)>[];
   int refreshes = 0;
@@ -358,10 +385,11 @@ class _PlaylistApi extends KugouPlaylistApi {
       return (
         items: [
           if (page == 1)
-            const KugouSong(
+            KugouSong(
               '测试曲目',
               '测试歌手',
               hash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+              qualities: songQualities,
             )
           else
             const KugouSong(
