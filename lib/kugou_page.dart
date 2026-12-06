@@ -401,16 +401,26 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   bool _busy = false, _batch = false, _stop = false;
   String? _active, _message;
 
-  KugouDownloadQuality get _quality {
-    final offered = _source?.qualities ?? const <KugouDownloadQuality>[];
+  KugouDownloadQuality? _highestQuality(
+    Iterable<KugouDownloadQuality> offered, {
+    KugouSong? song,
+  }) => KugouDownloadQuality.values.reversed
+      .where(
+        (quality) =>
+            offered.contains(quality) &&
+            (song == null || song.qualities.containsKey(quality.lxType)),
+      )
+      .firstOrNull;
+
+  KugouDownloadQuality? get _supportedPreference {
     final preferred = _preferredQuality;
-    if (preferred != null && offered.contains(preferred)) return preferred;
-    // The enum is ordered from lowest to highest quality.
-    return KugouDownloadQuality.values.reversed.firstWhere(
-      offered.contains,
-      orElse: () => KugouDownloadQuality.lossless,
-    );
+    return _source?.qualities.contains(preferred) == true ? preferred : null;
   }
+
+  KugouDownloadQuality get _quality =>
+      _supportedPreference ??
+      _highestQuality(_source?.qualities ?? const []) ??
+      KugouDownloadQuality.lossless;
 
   @override
   void initState() {
@@ -556,7 +566,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         title: const Text('下载整张歌单？'),
         constraints: const BoxConstraints(minWidth: 380, maxWidth: 560),
         content: Text(
-          '音质　${_quality.label}\n目标　$_target'
+          '音质　${_supportedPreference == null ? '每首最高可用' : _quality.label}\n目标　$_target'
           '${_destination == null ? '\n首次下载时会打开系统目录选择器。' : ''}',
           style: const TextStyle(fontSize: 17, height: 1.55),
         ),
@@ -578,6 +588,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   Future<void> _download({KugouSong? single}) async {
     if (_busy || _sourceBusy || _source == null) return;
     final quality = _quality;
+    final automatic = _supportedPreference == null;
     setState(() {
       _busy = true;
       _batch = single == null;
@@ -613,6 +624,9 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           if (!mounted || _stop) break;
           final key = song.hash.toLowerCase();
           if (song.canDownload && !seen.add(key)) continue;
+          final actualQuality = automatic
+              ? _highestQuality(source.qualities, song: song) ?? quality
+              : quality;
           final statusKey = (key, quality);
           final failureKey = song.canDownload
               ? key
@@ -620,23 +634,23 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           setState(() {
             _active = key;
             _message =
-                '${quality.label} · 已处理 ${saved + existing + failed} 首 · 正在下载 ${song.title}';
+                '${actualQuality.label} · 已处理 ${saved + existing + failed} 首 · 正在下载 ${song.title}';
           });
           try {
             final result = await widget.api.download(
               song,
               destination,
               playlistName: widget.playlist.name,
-              quality: quality,
+              quality: actualQuality,
             );
             failures.remove(failureKey);
             switch (result) {
               case KugouDownloadResult.saved:
                 saved++;
-                _status[statusKey] = '${quality.label} 已下载';
+                _status[statusKey] = '${actualQuality.label} 已下载';
               case KugouDownloadResult.alreadySaved:
                 existing++;
-                _status[statusKey] = '此歌单已有 ${quality.label} 版本';
+                _status[statusKey] = '此歌单已有 ${actualQuality.label} 版本';
             }
           } on Exception catch (failure) {
             failed++;
