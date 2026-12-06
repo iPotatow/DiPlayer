@@ -108,6 +108,47 @@ class FakePlayerHost {
 }
 
 void main() {
+  testWidgets('Filters songs and artists in the car library', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    addTearDown(tester.view.reset);
+    final host = FakePlayerHost(tester);
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await host.library();
+    await tester.tap(find.byTooltip('曲库'));
+    await tester.pump();
+    await tester.tap(find.text('全部歌曲'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextField);
+    Finder trackRow(String id) =>
+        find.byWidgetPredicate((w) => w is ListTile && w.key == ValueKey(id));
+    await tester.enterText(fields, '海岸');
+    await tester.pumpAndSettle();
+    expect(trackRow('a'), findsOneWidget);
+    expect(trackRow('c'), findsNothing);
+    await tester.enterText(fields, '不存在');
+    await tester.pumpAndSettle();
+    expect(find.text('没有匹配的结果'), findsOneWidget);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(trackRow('c'), findsOneWidget);
+
+    await tester.tap(find.text('歌手'));
+    await tester.pumpAndSettle();
+    await tester.enterText(fields, '晚风');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, '海岸'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, '晚风').hitTestable());
+    await tester.pumpAndSettle();
+    expect(trackRow('c'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回歌手'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(fields).controller!.text, '晚风');
+  });
+
   testWidgets(
     'Refresh preserves playback and USB reconnect preserves the queue and position',
     (tester) async {

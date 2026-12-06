@@ -1,7 +1,7 @@
 name: diplayer
 description: Offline music player for landscape Android head units.
 publish_to: none
-version: 0.0.4+4
+version: 0.0.5+5
 environment:
   sdk: ^3.9.0
 dependencies:
@@ -9,9 +9,12 @@ dependencies:
     sdk: flutter
   crypto: ^3.0.6
   lpinyin: ^2.0.3
-  phosphor_flutter: ^2.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
 flutter:
   uses-material-design: true
+  fonts:
+    - family: DiPlayerIcons
+      fonts:
+        - asset: assets/DiPlayerIcons.ttf
