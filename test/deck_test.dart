@@ -187,13 +187,16 @@ void main() {
           final nav = tester.getRect(
             find.byKey(const ValueKey('car-navigation')),
           );
-          expect(controls.left, nav.right);
-          expect(controls.right * 1.5, 1920);
-          expect(controls.bottom * 1.5, 984);
-          expect(
-            tester.getCenter(find.byTooltip('播放')).dx,
-            closeTo(controls.center.dx, 1),
-          );
+          // The new playback design intentionally insets the capsule controls
+          // within the shared navigation shell and groups transport on the right.
+          expect(controls.left, nav.right + 32);
+          expect(controls.right * 1.5, 1920 - 32 * 1.5);
+          expect(controls.bottom * 1.5, 984 - 14 * 1.5);
+          final play = tester.getCenter(find.byTooltip('播放'));
+          expect(controls.contains(play), isTrue);
+          expect(play.dx, greaterThan(controls.center.dx));
+          expect(find.text('正在播放'), findsOneWidget);
+          expect(find.text('播放队列'), findsOneWidget);
         }
         final playbackQueue = wide || reduced
             ? find.byTooltip('播放队列')
