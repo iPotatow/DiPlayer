@@ -1,4 +1,4 @@
-name: DiPlayer CI and Release
+name: DiPlayer Verified Release
 
 on:
   push:
@@ -9,10 +9,10 @@ on:
         description: Release notes
         type: string
         required: true
-      publish_updates:
-        description: Also publish to the in-app update server
-        type: boolean
-        default: false
+
+concurrency:
+  group: diplayer-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -34,6 +34,12 @@ jobs:
           [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([1-9][0-9]*)$ ]]
           echo "name=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "build=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+      - name: Validate release notes
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          python3 -c 'from os import environ; notes = environ["RELEASE_NOTES"].strip().encode(); raise SystemExit(0 if 0 < len(notes) <= 1024 else "Release notes must contain between 1 and 1024 UTF-8 bytes")'
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.38.9'
@@ -89,7 +95,12 @@ jobs:
         run: |
           tools="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0"
           apk=build/app/outputs/flutter-apk/app-release.apk
-          "$tools/apksigner" verify --print-certs "$apk"
+          certs=$("$tools/apksigner" verify --print-certs "$apk" |
+            sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p')
+          if [[ "$certs" != 01670de74d595fb73a105a4c44dbbe46a2756012da5a78e5c18ae61973e1b2a2 ]]; then
+            echo "::error::APK signature does not match the installed DiPlayer release key"
+            exit 1
+          fi
           python3 - "$apk" "$tools/aapt" "$BUILD" "$VERSION" <<'PYTHON'
           from sys import argv
           from updates.publish import android_version
@@ -186,73 +197,75 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: github.event_name == 'workflow_dispatch'
     needs: [validate, android, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    concurrency:
-      group: diplayer-release-${{ needs.validate.outputs.version }}
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.validate.outputs.version }}
+      BUILD: ${{ needs.validate.outputs.build }}
+      NOTARIZED: ${{ needs.macos.outputs.notarized }}
+      RELEASE_NOTES: ${{ inputs.release_notes }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-arm64'
           merge-multiple: true
           path: release
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.validate.outputs.version }}
-          NOTARIZED: ${{ needs.macos.outputs.notarized }}
-          RELEASE_NOTES: ${{ inputs.release_notes }}
+      - name: Stage GitHub release as a draft
         working-directory: release
         run: |
-          apk="DiPlayer-$VERSION-Android-arm64.apk"
-          zip="DiPlayer-$VERSION-macOS-arm64.zip"
-          pkg="DiPlayer-$VERSION-macOS-arm64.pkg"
           tag="v$VERSION"
-          files=("$apk" "$zip")
-          if [[ "$NOTARIZED" == true ]]; then files+=("$pkg"); fi
+          files=("DiPlayer-$VERSION-Android-arm64.apk" "DiPlayer-$VERSION-macOS-arm64.zip")
+          if [[ "$NOTARIZED" == true ]]; then files+=("DiPlayer-$VERSION-macOS-arm64.pkg"); fi
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          if git ls-remote --exit-code --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/tags/$tag"; then
+          files+=(SHA256SUMS.txt)
+
+          if git ls-remote --exit-code --refs origin "refs/tags/$tag"; then
             echo "::error::Tag $tag already exists"
             exit 1
           else
             status=$?
             [[ "$status" == 2 ]]
           fi
-          gh release create "$tag" "${files[@]}" SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "DiPlayer $VERSION" --notes "$RELEASE_NOTES"
 
-  update-server:
-    if: inputs.publish_updates
-    needs: [validate, macos, release]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: '*-arm64'
-          merge-multiple: true
-          path: release
+          if draft=$(gh release view "$tag" --json isDraft,targetCommitish,assets); then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$draft"
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" \
+              --title "DiPlayer $VERSION" --notes "$RELEASE_NOTES"
+            draft='{"assets":[]}'
+          fi
+
+          for file in "${files[@]}"; do
+            if jq -e --arg name "$file" '.assets[] | select(.name == $name)' <<< "$draft" > /dev/null; then
+              gh release download "$tag" --pattern "$file" --output "$RUNNER_TEMP/$file"
+              cmp "$file" "$RUNNER_TEMP/$file"
+            else
+              gh release upload "$tag" "$file"
+            fi
+          done
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: build-tools;35.0.0
-      - name: Publish verified installers to R2
-        env:
-          VERSION: ${{ needs.validate.outputs.version }}
-          BUILD: ${{ needs.validate.outputs.build }}
-          NOTARIZED: ${{ needs.macos.outputs.notarized }}
-          RELEASE_NOTES: ${{ inputs.release_notes }}
+      - name: Publish and verify the public update installers
         run: |
           tools="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0"
           apk="release/DiPlayer-$VERSION-Android-arm64.apk"
           "$tools/apksigner" verify --print-certs "$apk"
           python3 updates/publish.py "$apk" "$tools/aapt"
+          python3 updates/verify.py "$apk" "$BUILD" "$VERSION"
           if [[ "$NOTARIZED" == true ]]; then
-            python3 updates/publish.py --macos "release/DiPlayer-$VERSION-macOS-arm64.pkg" "$VERSION" "$BUILD"
+            pkg="release/DiPlayer-$VERSION-macOS-arm64.pkg"
+            python3 updates/publish.py --macos "$pkg" "$VERSION" "$BUILD"
+            python3 updates/verify.py --macos "$pkg" "$BUILD" "$VERSION"
           fi
+      - name: Publish the verified GitHub release
+        run: gh release edit "v$VERSION" --draft=false --latest --notes "$RELEASE_NOTES"

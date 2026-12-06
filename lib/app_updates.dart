@@ -101,6 +101,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         .getUrl(host.resolve(path))
         .timeout(_idleTimeout);
     request.followRedirects = false;
+    request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
     return request.close().timeout(_idleTimeout);
   }
 

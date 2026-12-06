@@ -27,19 +27,13 @@ void main() {
   runApp(const DiPlayer());
 }
 
-bool get _touchCar => defaultTargetPlatform == TargetPlatform.android;
-
 WidgetStateProperty<Color?> _controlOverlay(Color color) {
-  final showHover = !_touchCar;
   return WidgetStateProperty.resolveWith((states) {
     if (states.contains(WidgetState.disabled)) return Colors.transparent;
     if (states.contains(WidgetState.pressed))
       return color.withValues(alpha: .12);
     if (states.contains(WidgetState.focused))
       return color.withValues(alpha: .10);
-    if (showHover && states.contains(WidgetState.hovered)) {
-      return color.withValues(alpha: .08);
-    }
     return Colors.transparent;
   });
 }
@@ -61,7 +55,8 @@ class DiPlayer extends StatelessWidget {
             surfaceContainerHighest: selected,
           ),
       scaffoldBackgroundColor: Colors.transparent,
-      hoverColor: _touchCar ? Colors.transparent : null,
+      hoverColor: Colors.transparent,
+      platform: TargetPlatform.android,
       dividerColor: line,
       iconTheme: const IconThemeData(color: ink, size: 24),
       actionIconTheme: ActionIconThemeData(
@@ -95,7 +90,7 @@ class DiPlayer extends StatelessWidget {
       ),
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
-          overlayColor: _touchCar ? _controlOverlay(accentInk) : null,
+          overlayColor: _controlOverlay(accentInk),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -105,7 +100,7 @@ class DiPlayer extends StatelessWidget {
               backgroundColor: accent,
               foregroundColor: Colors.white,
             ).copyWith(
-              overlayColor: _touchCar ? _controlOverlay(Colors.white) : null,
+              overlayColor: _controlOverlay(Colors.white),
             ),
       ),
       listTileTheme: const ListTileThemeData(minTileHeight: 56, textColor: ink),
@@ -114,17 +109,18 @@ class DiPlayer extends StatelessWidget {
           minimumSize: const Size(48, 48),
           foregroundColor: ink,
           side: const BorderSide(color: line),
-        ).copyWith(overlayColor: _touchCar ? _controlOverlay(ink) : null),
+        ).copyWith(overlayColor: _controlOverlay(ink)),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           minimumSize: const Size(48, 48),
-        ).copyWith(overlayColor: _touchCar ? _controlOverlay(ink) : null),
+        ).copyWith(overlayColor: _controlOverlay(ink)),
       ),
     ),
     builder: (context, child) {
+      child = TooltipVisibility(visible: false, child: child!);
       if (defaultTargetPlatform == TargetPlatform.macOS) {
-        return MacCarFrame(child: child!);
+        return MacCarFrame(child: child);
       }
       final media = MediaQuery.of(context);
       // A cropped DiLink surface has the 1920:900 app-area ratio, not
@@ -138,7 +134,7 @@ class DiPlayer extends StatelessWidget {
           inset > 0 && (inset - expected * scale).abs() <= 4 * scale;
       final top = cropped && stale(media.viewPadding.top, 84);
       final bottom = cropped && stale(media.viewPadding.bottom, 96);
-      if (!top && !bottom) return child!;
+      if (!top && !bottom) return child;
       return MediaQuery(
         data: media.copyWith(
           padding: media.padding.copyWith(
@@ -150,7 +146,7 @@ class DiPlayer extends StatelessWidget {
             bottom: bottom ? 0 : null,
           ),
         ),
-        child: child!,
+        child: child,
       );
     },
     home: const DecoratedBox(decoration: windowBackdrop, child: Deck()),
@@ -601,7 +597,7 @@ class _DeckState extends State<Deck>
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 6),
               itemCount: destinations.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 9),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (_, index) {
                 final (destination, label, icon) = destinations[index];
                 final active = page == destination;
@@ -611,7 +607,8 @@ class _DeckState extends State<Deck>
                   isSelected: active,
                   onPressed: () => navigate(destination),
                   style: IconButton.styleFrom(
-                    minimumSize: const Size(60, 56),
+                    fixedSize: const Size(64, 56),
+                    padding: EdgeInsets.zero,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -639,6 +636,13 @@ class _DeckState extends State<Deck>
             key: const ValueKey('car-music-directory'),
             tooltip: '选择音乐目录',
             onPressed: () => player.send('pick'),
+            style: IconButton.styleFrom(
+              fixedSize: const Size(64, 56),
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
             icon: const Icon(DeckIcons.usb, size: carNavIconSize),
           ),
         ],
@@ -946,17 +950,20 @@ class _DeckState extends State<Deck>
             selected: item.key == value,
             child: TextButton(
               onPressed: () => onSelected(item.key),
-              style: TextButton.styleFrom(
-                foregroundColor: item.key == value ? accentInk : ink,
-                minimumSize: const Size(0, 46),
-                padding: EdgeInsets.symmetric(
-                  horizontal: (width * .021).clamp(13, 34).toDouble(),
-                ),
-                textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontSize: (width * .018).clamp(15, 21).toDouble(),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              style:
+                  TextButton.styleFrom(
+                    foregroundColor: item.key == value ? accentInk : ink,
+                    minimumSize: const Size(0, 48),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (width * .021).clamp(13, 34).toDouble(),
+                    ),
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontSize: (width * .018).clamp(15, 21).toDouble(),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ).copyWith(
+                    overlayColor: _controlOverlay(item.key == value ? accentInk : ink),
+                  ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border(
@@ -1338,7 +1345,7 @@ class _DeckState extends State<Deck>
                     borderRadius: BorderRadius.circular(24),
                     borderSide: const BorderSide(color: surfaceOutline),
                   ),
-                ),
+                ).withoutAndroidHover(context),
               ),
             ),
           ],
@@ -1565,7 +1572,7 @@ class _DeckState extends State<Deck>
             decoration: const InputDecoration(
               labelText: '歌单名称',
               border: OutlineInputBorder(),
-            ),
+            ).withoutAndroidHover(context),
             style: const TextStyle(fontSize: 20),
             onChanged: (text) => name = text.trim(),
             validator: (text) => (text ?? '').trim().isEmpty ? '请输入歌单名称' : null,
@@ -1881,7 +1888,9 @@ class _DeckState extends State<Deck>
                 child: TextButton.icon(
                   onPressed: back,
                   icon: const Icon(DeckIcons.back),
-                  style: TextButton.styleFrom(foregroundColor: ink),
+                  style: TextButton.styleFrom(foregroundColor: ink).copyWith(
+                    overlayColor: _controlOverlay(ink),
+                  ),
                   label: Text(libraryTab.label),
                 ),
               ),
@@ -2393,10 +2402,13 @@ class _DeckState extends State<Deck>
     tooltip: '播放队列',
     isSelected: queueOpen,
     onPressed: () => setQueue(!queueOpen),
-    style: IconButton.styleFrom(
-      foregroundColor: queueOpen ? accentInk : muted,
-      backgroundColor: queueOpen ? highlight : Colors.transparent,
-    ),
+    style:
+        IconButton.styleFrom(
+          foregroundColor: queueOpen ? accentInk : muted,
+          backgroundColor: queueOpen ? highlight : Colors.transparent,
+        ).copyWith(
+          overlayColor: _controlOverlay(queueOpen ? accentInk : muted),
+        ),
     icon: const Icon(DeckIcons.queue, size: 22),
   );
 
@@ -2445,7 +2457,7 @@ class _DeckState extends State<Deck>
       disabledBackgroundColor: primary ? selected : null,
       padding: EdgeInsets.zero,
     ).copyWith(overlayColor: _controlOverlay(primary ? Colors.white : ink)),
-    icon: Icon(icon, size: size * (primary ? .42 : .40)),
+    icon: Icon(icon, size: primary ? 24 : 20),
   );
 
   Widget trackRow(
@@ -2824,15 +2836,7 @@ class _LyricsViewState extends State<LyricsView> {
                       ? Duration.zero
                       : const Duration(milliseconds: 150),
                   style: TextStyle(
-                    color: i == active
-                        ? (widget.car ? ink : accentInk)
-                        : widget.car
-                        ? muted.withValues(
-                            alpha: (1.0 - (i - active).abs() * .17)
-                                .clamp(.20, .85)
-                                .toDouble(),
-                          )
-                        : muted,
+                    color: i == active ? (widget.car ? ink : accentInk) : muted,
                     fontFamily: Theme.of(
                       context,
                     ).textTheme.bodyLarge?.fontFamily,

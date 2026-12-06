@@ -16,36 +16,49 @@ class MacCarFrame extends StatelessWidget {
           constraints.maxWidth,
           constraints.maxHeight * 16 / 9,
         );
-        final scale = width / 1920;
+        // Target head unit: 1920x1080 physical pixels at DPR 1.5.
+        // Keep logical layout fixed; only scale the preview presentation.
+        final scale = width / 1280;
         return Center(
           child: SizedBox(
             width: width,
-            height: 1080 * scale,
-            child: Column(
-              children: [
-                _StaticBar(
-                  height: 84 * scale,
-                  background: const Color(0xff1e2425),
-                  icons: const [Icons.music_note, Icons.schedule],
-                ),
-                Expanded(
-                  child: MediaQuery(
-                    data: MediaQuery.of(
-                      context,
-                    ).copyWith(size: Size(width, 900 * scale)),
-                    child: child,
-                  ),
-                ),
-                _StaticBar(
-                  height: 96 * scale,
-                  background: const Color(0xff101516),
-                  icons: const [
-                    Icons.home_outlined,
-                    Icons.grid_view_rounded,
-                    Icons.music_note_outlined,
+            height: 720 * scale,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: SizedBox(
+                width: 1280,
+                height: 720,
+                child: Column(
+                  children: [
+                    const _StaticBar(
+                      height: 56,
+                      background: Color(0xff1e2425),
+                      icons: [Icons.music_note, Icons.schedule],
+                    ),
+                    Expanded(
+                      child: MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          size: const Size(1280, 600),
+                          devicePixelRatio: 1.5,
+                          padding: EdgeInsets.zero,
+                          viewPadding: EdgeInsets.zero,
+                          viewInsets: EdgeInsets.zero,
+                        ),
+                        child: child,
+                      ),
+                    ),
+                    const _StaticBar(
+                      height: 64,
+                      background: Color(0xff101516),
+                      icons: [
+                        Icons.home_outlined,
+                        Icons.grid_view_rounded,
+                        Icons.music_note_outlined,
+                      ],
+                    ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         );

@@ -446,7 +446,9 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
             key: form,
             child: TextFormField(
               initialValue: value,
-              decoration: const InputDecoration(labelText: 'HTTPS 链接'),
+              decoration: const InputDecoration(
+                labelText: 'HTTPS 链接',
+              ).withoutAndroidHover(context),
               keyboardType: TextInputType.url,
               textInputAction: TextInputAction.done,
               autocorrect: false,

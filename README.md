@@ -22,6 +22,8 @@ ARM64 包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车�
 
 *当前源码的 1080p 界面，使用示例曲库渲染。*
 
+[车机界面审查与验证范围](docs/car-ui-review.md)
+
 - **找歌和整理曲库** · 按歌单、曲目或歌手浏览。U 盘中的音乐目录会自动显示为歌单。搜索支持歌名、歌手、文件名、歌单名和中文拼音。收藏、最近播放和本地歌单可离线使用。
 - **续播和调整队列** · 拔出 U 盘时保存当前曲目、进度和队列，重新连接原目录后可手动续播。队列支持插播、调序和移除歌曲。车机将媒体命令交给 DiPlayer 时，可控制切歌、播放、暂停和进度。
 
@@ -54,12 +56,12 @@ flutter build apk --debug --target-platform android-arm64
 
 ## Apple 芯片 Mac
 
-Mac 版和车机版共用 Flutter 界面、播放器状态、曲库界面、歌单、酷狗网络请求与下载流程。Mac 窗口保持 16:9 车机画面，上下栏为静态占位。音乐目录可以是本机文件夹或 U 盘。酷狗凭证保存在系统钥匙串。
+Mac 版仅用于 Android 车机的可视化预览和开发调试。除模拟系统状态栏、导航栏及必要的平台系统接口外，两端使用相同的 UI 与交互。Mac 窗口保持 16:9 车机画面，上下栏为静态占位。音乐目录可以是本机文件夹或 U 盘。酷狗凭证保存在系统钥匙串。
 
 使用 Apple 芯片 Mac、Xcode 和 Flutter 3.38.9，在仓库根目录运行 `tool/build_macos.sh`。脚本产出 `build/macos/artifacts/DiPlayer-macOS-arm64.zip`，内含 `DiPlayer.app`。直接构建的包适合本机测试。日常开发可运行 `script/build_and_run.sh` 构建并打开应用。
 
-推送到 `main` 会运行静态分析和测试。在 Actions 中手动运行 [DiPlayer CI and Release](https://github.com/iPotatow/DiPlayer/actions/workflows/flutter-android.yml)，选择 `main` 并填写发布说明。通过检查后，工作流按 `pubspec.yaml` 的版本创建 `vX.Y.Z` 标签和 GitHub Release，附上已签名的 Android ARM64 APK、macOS ARM64 ZIP 和 SHA-256 校验文件。Android 签名使用 `DIPLAYER_KEYSTORE_BASE64`、`DIPLAYER_STORE_PASSWORD` 和 `DIPLAYER_KEY_PASSWORD`。
+推送到 `main` 会运行静态分析和测试。在 Actions 中手动运行 [DiPlayer Verified Release](https://github.com/iPotatow/DiPlayer/actions/workflows/flutter-android.yml)，选择 `main` 并填写发布说明。工作流按 `pubspec.yaml` 的版本准备 GitHub Release 草稿，附上已签名的 Android ARM64 APK、macOS ARM64 ZIP 和 SHA-256 校验文件。工作流会上传并验证公开更新的元数据与完整安装包，随后发布对应的 `vX.Y.Z` 标签及 Release。遇到临时发布错误时，请在同一次运行中重试失败的作业，以复用原安装包。Android 签名使用 `DIPLAYER_KEYSTORE_BASE64`、`DIPLAYER_STORE_PASSWORD` 和 `DIPLAYER_KEY_PASSWORD`。
 
 用于公开分发的 Mac 安装器由 `tool/package_macos.sh` 签名并公证。构建机需要 Developer ID Application 和 Developer ID Installer 证书，以及 notarytool 凭证。工作流读取 `MACOS_IDENTITIES_P12`、`MACOS_P12_PASSWORD`、`MACOS_NOTARY_APPLE_ID`、`MACOS_NOTARY_PASSWORD` 密钥，以及 `MACOS_APPLICATION_IDENTITY`、`MACOS_INSTALLER_IDENTITY`、`MACOS_NOTARY_TEAM_ID` 变量。签名配置齐备时，同一次构建会附带已公证的 `.pkg`。
 
-Mac 检查更新使用独立的 `/macos/latest.json` 路由。启用前需部署本仓库的更新 Worker。手动运行工作流时勾选 `publish_updates`，GitHub Release 发布后会同步安卓 APK 和可用的公证 Mac 安装器到各自的更新入口。Mac 更新下载完成后由系统安装器确认。
+Mac 检查更新使用独立的 `/macos/latest.json` 路由。启用前需部署本仓库的更新 Worker。每次正式发布必须同步 Android APK 及可用的公证 Mac 安装器，并验证公开更新元数据与安装包完整下载；验证失败则工作流失败。Mac 更新下载完成后由系统安装器确认。
