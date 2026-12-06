@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:diplayer/deck_icons.dart';
 import 'package:diplayer/main.dart';
@@ -96,9 +97,29 @@ void main() {
     ];
 
     final initialButtons = buttonRects();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getCenter(find.byTooltip('曲库')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('曲库'), findsNothing);
+    await mouse.removePointer();
+    await tester.pump();
+
     for (final label in ['曲库', '正在播放', '首页']) {
       await tester.tap(find.byTooltip(label));
       await tester.pump();
+      if (label == '曲库') {
+        final tab = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, '全部歌曲'),
+        );
+        final overlay = tab.style!.overlayColor!;
+        expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
+        expect(
+          overlay.resolve({WidgetState.focused}),
+          isNot(Colors.transparent),
+        );
+      }
       expect(tester.getRect(rail), nav);
       expect(buttonRects(), initialButtons, reason: 'After selecting $label');
       expect(tester.takeException(), isNull);
@@ -287,6 +308,16 @@ void main() {
           );
           final overlay = play.style!.overlayColor!;
           expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
+          final queueOverlay = tester
+              .widget<IconButton>(
+                find.widgetWithIcon(IconButton, DeckIcons.queue),
+              )
+              .style!
+              .overlayColor!;
+          expect(
+            queueOverlay.resolve({WidgetState.hovered}),
+            Colors.transparent,
+          );
           expect(
             overlay.resolve({WidgetState.pressed}),
             isNot(Colors.transparent),

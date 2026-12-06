@@ -126,6 +126,9 @@ class DiPlayer extends StatelessWidget {
       if (defaultTargetPlatform == TargetPlatform.macOS) {
         return MacCarFrame(child: child!);
       }
+      if (_touchCar) {
+        child = TooltipVisibility(visible: false, child: child!);
+      }
       final media = MediaQuery.of(context);
       // A cropped DiLink surface has the 1920:900 app-area ratio, not
       // the full 1920:1080 display ratio. Some firmware still forwards
@@ -946,17 +949,22 @@ class _DeckState extends State<Deck>
             selected: item.key == value,
             child: TextButton(
               onPressed: () => onSelected(item.key),
-              style: TextButton.styleFrom(
-                foregroundColor: item.key == value ? accentInk : ink,
-                minimumSize: const Size(0, 46),
-                padding: EdgeInsets.symmetric(
-                  horizontal: (width * .021).clamp(13, 34).toDouble(),
-                ),
-                textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontSize: (width * .018).clamp(15, 21).toDouble(),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              style:
+                  TextButton.styleFrom(
+                    foregroundColor: item.key == value ? accentInk : ink,
+                    minimumSize: const Size(0, 46),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (width * .021).clamp(13, 34).toDouble(),
+                    ),
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontSize: (width * .018).clamp(15, 21).toDouble(),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ).copyWith(
+                    overlayColor: _touchCar
+                        ? _controlOverlay(item.key == value ? accentInk : ink)
+                        : null,
+                  ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border(
@@ -1338,7 +1346,7 @@ class _DeckState extends State<Deck>
                     borderRadius: BorderRadius.circular(24),
                     borderSide: const BorderSide(color: surfaceOutline),
                   ),
-                ),
+                ).withoutAndroidHover(context),
               ),
             ),
           ],
@@ -1565,7 +1573,7 @@ class _DeckState extends State<Deck>
             decoration: const InputDecoration(
               labelText: '歌单名称',
               border: OutlineInputBorder(),
-            ),
+            ).withoutAndroidHover(context),
             style: const TextStyle(fontSize: 20),
             onChanged: (text) => name = text.trim(),
             validator: (text) => (text ?? '').trim().isEmpty ? '请输入歌单名称' : null,
@@ -1881,7 +1889,9 @@ class _DeckState extends State<Deck>
                 child: TextButton.icon(
                   onPressed: back,
                   icon: const Icon(DeckIcons.back),
-                  style: TextButton.styleFrom(foregroundColor: ink),
+                  style: TextButton.styleFrom(foregroundColor: ink).copyWith(
+                    overlayColor: _touchCar ? _controlOverlay(ink) : null,
+                  ),
                   label: Text(libraryTab.label),
                 ),
               ),
@@ -2393,10 +2403,15 @@ class _DeckState extends State<Deck>
     tooltip: '播放队列',
     isSelected: queueOpen,
     onPressed: () => setQueue(!queueOpen),
-    style: IconButton.styleFrom(
-      foregroundColor: queueOpen ? accentInk : muted,
-      backgroundColor: queueOpen ? highlight : Colors.transparent,
-    ),
+    style:
+        IconButton.styleFrom(
+          foregroundColor: queueOpen ? accentInk : muted,
+          backgroundColor: queueOpen ? highlight : Colors.transparent,
+        ).copyWith(
+          overlayColor: _touchCar
+              ? _controlOverlay(queueOpen ? accentInk : muted)
+              : null,
+        ),
     icon: const Icon(DeckIcons.queue, size: 22),
   );
 

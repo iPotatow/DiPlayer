@@ -22,6 +22,35 @@ const surfaceOutline = Color(0xffdce0ed);
 const carPageGutter = 32.0;
 const carSectionTop = 18.0;
 
+extension CarInputDecoration on InputDecoration {
+  InputDecoration withoutAndroidHover(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.platform != TargetPlatform.android) return this;
+
+    final shape = border ?? const UnderlineInputBorder();
+    final colors = theme.colorScheme;
+    final enabledColor = shape.isOutline
+        ? colors.outline
+        : colors.onSurfaceVariant;
+    return copyWith(
+      enabledBorder: shape.copyWith(
+        borderSide: BorderSide(color: enabledColor),
+      ),
+      errorBorder: shape.copyWith(borderSide: BorderSide(color: colors.error)),
+      floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+        final color = switch (states) {
+          _ when states.contains(WidgetState.disabled) =>
+            colors.onSurface.withValues(alpha: .38),
+          _ when states.contains(WidgetState.error) => colors.error,
+          _ when states.contains(WidgetState.focused) => colors.primary,
+          _ => colors.onSurfaceVariant,
+        };
+        return theme.textTheme.bodyLarge!.copyWith(color: color);
+      }),
+    );
+  }
+}
+
 class DeckPage extends StatelessWidget {
   const DeckPage({
     required this.child,
