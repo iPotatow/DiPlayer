@@ -271,6 +271,23 @@ void main() {
           homePlayButton = tester.getRect(transport);
           final progress = tester.getRect(find.byType(Progress));
           final queue = tester.getRect(playbackQueue);
+          final play = tester.widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) => widget is IconButton && widget.tooltip == '播放',
+            ),
+          );
+          final overlay = play.style!.overlayColor!;
+          expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
+          expect(
+            overlay.resolve({WidgetState.pressed}),
+            isNot(Colors.transparent),
+          );
+          expect(play.icon, isA<Icon>());
+          final seek = tester.widget<Slider>(find.byType(Slider));
+          expect(
+            seek.overlayColor!.resolve({WidgetState.hovered}),
+            Colors.transparent,
+          );
 
           await tester.tap(transport);
           await emit(
