@@ -1,0 +1,15 @@
+.DS_Store
+.gradle/
+**/build/
+local.properties
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.zip
+.dart_tool/
+.flutter-plugins-dependencies
+**/GeneratedPluginRegistrant.java
+.wrangler/
+/dist/
+*.apk

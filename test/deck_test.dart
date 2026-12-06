@@ -1,0 +1,476 @@
+import 'dart:convert';
+
+import 'package:diplayer/deck_icons.dart';
+import 'package:diplayer/main.dart';
+import 'package:diplayer/player.dart';
+import 'package:diplayer/relief_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('Opens updates without a read token on the empty 1080p car home', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    tester.view.padding = const FakeViewPadding(top: 84, bottom: 96);
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const updates = MethodChannel('diplayer/updates');
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+    messenger.setMockMethodCallHandler(updates, (call) async {
+      calls.add(call.method);
+      return {'versionName': '0.0.2', 'versionCode': 2};
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(Player.channel, null);
+      messenger.setMockMethodCallHandler(updates, null);
+    });
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await tester.tap(find.text('检查更新'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('当前版本 0.0.2'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('更新口令'), findsNothing);
+    expect(calls, ['current']);
+    await tester.tap(find.text('关闭'));
+    await tester.pump();
+  });
+
+  testWidgets('Car navigation stays inside the system bar insets', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    tester.view.padding = const FakeViewPadding(top: 84, bottom: 96);
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(Player.channel, null));
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+
+    final rail = find.byKey(const ValueKey('car-navigation'));
+    final nav = tester.getRect(rail);
+    expect(nav.top * 1.5, 84);
+    expect(nav.bottom * 1.5, 984);
+    final homeButton = find.descendant(
+      of: rail,
+      matching: find.byTooltip('首页'),
+    );
+    final picker = find.byKey(const ValueKey('car-music-directory'));
+    expect(tester.getRect(homeButton).height, greaterThanOrEqualTo(48));
+    expect(tester.getCenter(homeButton).dx, closeTo(nav.center.dx, 1));
+    expect(tester.getRect(picker).bottom, lessThan(nav.bottom));
+    expect(
+      find.descendant(of: rail, matching: find.byType(Text)),
+      findsNothing,
+    );
+
+    expect(find.byTooltip('搜索本地音乐'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(
+      find.descendant(of: rail, matching: find.byType(Icon)),
+      findsNWidgets(4),
+    );
+    expect(find.byIcon(DeckIcons.home), findsOneWidget);
+    expect(find.byIcon(DeckIcons.library), findsOneWidget);
+    expect(find.byIcon(DeckIcons.nowPlaying), findsOneWidget);
+
+    final backdrop = find.byKey(const ValueKey('car-surface-backdrop'));
+    expect(tester.getRect(backdrop).top, 0);
+    expect(tester.getRect(backdrop).bottom * 1.5, 1080);
+    expect(tester.widget<DecoratedBox>(backdrop).decoration, carSurface);
+
+    List<Rect> buttonRects() => [
+      for (final label in ['首页', '曲库', '正在播放'])
+        tester.getRect(find.byTooltip(label)),
+      tester.getRect(picker),
+    ];
+
+    final initialButtons = buttonRects();
+    for (final label in ['曲库', '正在播放', '首页']) {
+      await tester.tap(find.byTooltip(label));
+      await tester.pump();
+      expect(tester.getRect(rail), nav);
+      expect(buttonRects(), initialButtons, reason: 'After selecting $label');
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  for (final (height, padding) in [
+    (900.0, const FakeViewPadding()),
+    (900.0, const FakeViewPadding(top: 84, bottom: 96)),
+    (900.0, const FakeViewPadding(top: 84)),
+    (1080.0, const FakeViewPadding(bottom: 96)),
+  ]) {
+    testWidgets(
+      'No extra top padding on car surface $height with ${padding.top}/${padding.bottom} insets',
+      (tester) async {
+        tester.view.physicalSize = Size(1920, height);
+        tester.view.devicePixelRatio = 1.5;
+        tester.view.padding = padding;
+        tester.view.viewPadding = padding;
+        addTearDown(tester.view.reset);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(Player.channel, (_) async => null);
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(Player.channel, null),
+        );
+
+        await tester.pumpWidget(const DiPlayer());
+        await tester.pump();
+
+        final rail = find.byKey(const ValueKey('car-navigation'));
+        expect(tester.getRect(rail).top, 0);
+        expect(
+          tester.getRect(rail).bottom * 1.5,
+          height == 900 ? height : height - padding.bottom,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  test('LRC offsets and multiple timestamps are applied in playback order', () {
+    final lyrics = Lyric.parse(
+      '[offset:-100]\n[00:02.5][00:00.05]第一句\n[00:01]第二句',
+    );
+    expect(lyrics.map((line) => line.time), [0, 900, 2400]);
+    expect(lyrics.map((line) => line.text), ['第一句', '第二句', '第一句']);
+  });
+
+  for (final (size, reduced) in [
+    (const Size(640, 360), true),
+    (const Size(800, 420), false),
+    (const Size(1920, 1080), false),
+  ]) {
+    final wide = size.width >= 900;
+    testWidgets(
+      'Restores the queue and closes it by touch and back at $size, reduced=$reduced',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.padding = wide
+            ? const FakeViewPadding(top: 84, bottom: 96)
+            : const FakeViewPadding(top: 22, bottom: 28);
+        tester.view.devicePixelRatio = wide ? 1.5 : 1;
+        tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduced);
+        addTearDown(tester.view.reset);
+        addTearDown(
+          tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final calls = <MethodCall>[];
+        messenger.setMockMethodCallHandler(Player.channel, (call) async {
+          calls.add(call);
+          if (call.method == 'ready') {
+            return jsonEncode({
+              'id': 'b',
+              'pos': 6230,
+              'order': ['b', 'a'],
+              'repeat': 'all',
+            });
+          }
+          return null;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(Player.channel, null),
+        );
+
+        Future<void> emit(
+          String type,
+          Object value, {
+          bool settle = true,
+        }) async {
+          await messenger.handlePlatformMessage(
+            Player.channel.name,
+            const StandardMethodCodec().encodeMethodCall(
+              MethodCall('event', [type, value]),
+            ),
+            (_) {},
+          );
+          if (settle) {
+            await tester.pumpAndSettle();
+          } else {
+            await tester.pump();
+          }
+        }
+
+        await tester.pumpWidget(const DiPlayer());
+        await tester.pump();
+        await emit(
+          'library',
+          jsonEncode({
+            'label': 'U 盘',
+            'demo': false,
+            'tracks': [
+              {
+                'id': 'a',
+                'title': '曲目 A',
+                'artist': 'A 歌手',
+                'folder': '歌单 A',
+                'ms': 24000,
+              },
+              {
+                'id': 'b',
+                'title': '曲目 B',
+                'artist': 'A 歌手',
+                'folder': '歌单 A',
+                'ms': 24000,
+              },
+              {
+                'id': 'c',
+                'title': '曲目 C',
+                'artist': 'A 歌手',
+                'folder': '歌单 B',
+                'ms': 24000,
+              },
+              {
+                'id': 'd',
+                'title': '曲目 D',
+                'artist': '',
+                'folder': '歌单 B',
+                'ms': 24000,
+              },
+            ],
+          }),
+        );
+        final load = calls.singleWhere((call) => call.method == 'load');
+        expect(load.arguments, {
+          'id': 'b',
+          'position': 6230,
+          'play': false,
+          'title': '曲目 B',
+          'artist': 'A 歌手',
+          'duration': 24000,
+        });
+        if (reduced) {
+          await tester.tap(find.text('歌单 A').hitTestable());
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('a')).hitTestable(), findsOneWidget);
+          await tester.tap(find.byTooltip('返回歌单'));
+          await tester.pumpAndSettle();
+          expect(find.text('歌单 A').hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+
+        final playbackQueue = find.byTooltip('播放队列');
+        final transport = find.byTooltip('播放');
+        Rect? homePlayButton;
+        if (wide) {
+          final controls = find.byKey(const ValueKey('car-playback-controls'));
+          expect(controls, findsOneWidget);
+          homePlayButton = tester.getRect(transport);
+          final progress = tester.getRect(find.byType(Progress));
+          final queue = tester.getRect(playbackQueue);
+          final details = tester.getRect(
+            find.byKey(const ValueKey('car-playback-track')),
+          );
+          expect(progress.top, tester.getTopLeft(controls).dy);
+          expect(progress.left, details.left);
+          expect(progress.bottom, details.top);
+          expect(details.center.dy, homePlayButton.center.dy);
+          expect(details.right, lessThan(homePlayButton.left));
+          expect(queue.right, progress.right);
+          final play = tester.widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) => widget is IconButton && widget.tooltip == '播放',
+            ),
+          );
+          final overlay = play.style!.overlayColor!;
+          expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
+          expect(
+            overlay.resolve({WidgetState.pressed}),
+            isNot(Colors.transparent),
+          );
+          expect(play.icon, isA<Icon>());
+          final seek = tester.widget<Slider>(find.byType(Slider));
+          expect(
+            seek.overlayColor!.resolve({WidgetState.hovered}),
+            Colors.transparent,
+          );
+
+          await tester.tap(transport);
+          await emit(
+            'time',
+            jsonEncode({
+              'id': 'b',
+              'playing': true,
+              'duration': 24000,
+              'ms': 6230,
+            }),
+            settle: false,
+          );
+          final pause = find.byTooltip('暂停');
+          expect(tester.getRect(pause), homePlayButton);
+          expect(tester.getRect(find.byType(Progress)), progress);
+          expect(tester.getRect(playbackQueue), queue);
+          await tester.tap(pause);
+          await emit(
+            'time',
+            jsonEncode({
+              'id': 'b',
+              'playing': false,
+              'duration': 24000,
+              'ms': 6230,
+            }),
+          );
+          expect(tester.getRect(transport), homePlayButton);
+          expect(calls.where((call) => call.method == 'toggle'), hasLength(2));
+          expect(tester.getRect(playbackQueue).bottom * 1.5, lessThan(984));
+          await tester.tap(find.text('歌单 A').hitTestable());
+          await tester.pumpAndSettle();
+          expect(tester.getRect(transport), homePlayButton);
+          final song = find.byKey(const ValueKey('a')).hitTestable();
+          final playlistPosition = tester.getTopLeft(song);
+
+          await tester.tap(playbackQueue);
+          await tester.pumpAndSettle();
+          final close = find.byTooltip('关闭播放队列');
+          expect(tester.getCenter(close).dx, greaterThan(size.width / 1.5 / 2));
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(tester.getTopLeft(song), playlistPosition);
+        }
+
+        await tester.tap(wide ? find.byTooltip('正在播放') : find.text('正在播放'));
+        await tester.pumpAndSettle();
+        if (wide) {
+          final controls = tester.getRect(
+            find.byKey(const ValueKey('car-playback-controls')),
+          );
+          final nav = tester.getRect(
+            find.byKey(const ValueKey('car-navigation')),
+          );
+          expect(controls.left, nav.right + 32);
+          expect(controls.right * 1.5, 1920 - 32 * 1.5);
+          expect(controls.bottom * 1.5, 984 - 14 * 1.5);
+          expect(tester.getRect(transport), homePlayButton);
+          expect(tester.getSize(transport), const Size.square(52));
+          final previousButton = tester.getRect(find.byTooltip('上一首'));
+          final nextButton = tester.getRect(find.byTooltip('下一首'));
+          final mode = tester.getRect(find.byType(PopupMenuButton<String>));
+          final queue = tester.getRect(playbackQueue);
+          expect(previousButton.size, const Size.square(48));
+          expect(nextButton.size, const Size.square(48));
+          expect(mode.right, lessThan(previousButton.left));
+          expect(previousButton.right, lessThan(homePlayButton!.left));
+          expect(nextButton.left, greaterThan(homePlayButton.right));
+          expect(nextButton.right, lessThan(queue.left));
+          expect(queue.right, controls.right);
+          final progress = tester.getRect(find.byType(Progress));
+          expect(progress.left, controls.left);
+          expect(progress.bottom, lessThan(queue.top));
+          final details = tester.getRect(
+            find.byKey(const ValueKey('car-playback-track')),
+          );
+          expect(details.left, controls.left);
+          expect(details.right, lessThan(mode.left));
+          expect(progress.right, controls.right);
+          final cover = tester.getRect(
+            find.byKey(const ValueKey('car-playing-cover')),
+          );
+          expect(cover.right, lessThan(controls.right));
+          expect(cover.bottom, lessThan(controls.top));
+          expect(find.text('正在播放'), findsNothing);
+          expect(find.text('播放队列'), findsNothing);
+          expect(playbackQueue.hitTestable(), findsOneWidget);
+          await tester.tap(find.byType(Slider));
+          await tester.pumpAndSettle();
+          expect(
+            calls.lastWhere((call) => call.method == 'seek').arguments,
+            closeTo(12000, 20),
+          );
+        }
+        await tester.tap(playbackQueue.hitTestable());
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('关闭播放队列'), findsOneWidget);
+        if (wide) {
+          expect(find.byTooltip('下移'), findsNothing);
+          await tester.tap(find.text('调整顺序'));
+          await tester.pumpAndSettle();
+        }
+        final buttons = find.byTooltip('下移');
+        await tester.tap(buttons.first);
+        await tester.pumpAndSettle();
+        final save = calls.lastWhere((call) => call.method == 'save');
+        expect(jsonDecode(save.arguments as String)['order'], ['a', 'b']);
+
+        await tester.fling(
+          find.byIcon(DeckIcons.grip),
+          const Offset(145, 0),
+          1800,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('关闭播放队列'), findsNothing);
+
+        await tester.tap(playbackQueue.hitTestable());
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('关闭播放队列'), findsNothing);
+        await emit('mediaStep', 1);
+        expect(calls.lastWhere((call) => call.method == 'load').arguments, {
+          'id': 'a',
+          'position': 0,
+          'play': true,
+          'title': '曲目 A',
+          'artist': 'A 歌手',
+          'duration': 24000,
+        });
+        await emit('mediaStep', -1);
+        final previous = calls.lastWhere((call) => call.method == 'load');
+        expect((previous.arguments as Map)['id'], 'b');
+        await emit('mediaSeekTo', 20000);
+        expect(
+          calls.lastWhere((call) => call.method == 'seek').arguments,
+          20000,
+        );
+        await emit('mediaSeekBy', 10000);
+        expect(
+          calls.lastWhere((call) => call.method == 'seek').arguments,
+          24000,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        if (wide) {
+          await tester.binding.handlePopRoute();
+        } else if (!reduced) {
+          await tester.tap(find.text('查看全部').hitTestable());
+        }
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, '歌手').hitTestable());
+        await tester.pumpAndSettle();
+        expect(find.text('未知歌手'), findsOneWidget);
+        await tester.tap(
+          find
+              .descendant(
+                of: find.byType(ListTile),
+                matching: find.text('A 歌手'),
+              )
+              .hitTestable(),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('3 首歌曲').hitTestable(), findsOneWidget);
+        expect(find.byKey(const ValueKey('d')).hitTestable(), findsNothing);
+        await tester.tap(find.text('全部播放').hitTestable());
+        await tester.pumpAndSettle();
+        final artistSave = calls.lastWhere((call) => call.method == 'save');
+        expect(jsonDecode(artistSave.arguments as String)['order'], [
+          'a',
+          'b',
+          'c',
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}
