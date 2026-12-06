@@ -10,22 +10,23 @@ test('keeps one publicly readable release and gates the edge cache by the live v
   const bearer = value => ({ Authorization: 'Bearer ' + value });
   const cached = new Map();
   const writes = [];
-  let latest;
+  const releases = new Map();
   const bucket = {
     async head(key) {
-      assert.equal(key, 'diplayer/latest.apk');
-      return latest;
+      assert.ok(['diplayer/latest.apk', 'diplayer/latest-macos-arm64.pkg'].includes(key));
+      return releases.get(key);
     },
     async put(key, body, options) {
-      assert.equal(key, 'diplayer/latest.apk');
+      const latest = await this.head(key);
       assert.deepEqual(options.onlyIf, latest ? { etagMatches: latest.etag } : { etagDoesNotMatch: '*' });
       const bytes = Buffer.from(await new Response(body).arrayBuffer());
       if (sha256(bytes) !== options.sha256) throw new Error('invalid digest');
       const version = String(writes.length + 1);
-      latest = { etag: version, httpEtag: '"' + version + '"', version,
+      const next = { etag: version, httpEtag: '"' + version + '"', version,
         size: bytes.length, bytes, customMetadata: options.customMetadata };
+      releases.set(key, next);
       writes.push(key);
-      return latest;
+      return next;
     },
     async get(key, options) {
       const current = await this.head(key);
@@ -94,5 +95,14 @@ test('keeps one publicly readable release and gates the edge cache by the live v
   assert.equal((await put(3, 'apk 3')).status, 201);
   assert.equal((await get(route(2, 'apk 2'))).status, 412);
   assert.equal(await (await get(route(3, 'apk 3'))).text(), 'apk 3');
-  assert.deepEqual(writes, ['diplayer/latest.apk', 'diplayer/latest.apk']);
+  assert.equal((await get('/macos/latest.json')).status, 404);
+  const macRoute = '/macos/pkg/2-' + sha256('mac 2') + '.pkg';
+  assert.equal((await put(2, 'mac 2', identity(), macRoute)).status, 201);
+  assert.equal((await (await get('/macos/latest.json')).json()).versionCode, 2);
+  assert.equal((await (await get('/latest.json')).json()).versionCode, 3);
+  const macDownload = await get(macRoute);
+  assert.match(macDownload.headers.get('Content-Disposition'), /macOS-arm64\.pkg/);
+  assert.equal(await macDownload.text(), 'mac 2');
+  await Promise.all(pending);
+  assert.deepEqual(writes, ['diplayer/latest.apk', 'diplayer/latest.apk', 'diplayer/latest-macos-arm64.pkg']);
 });

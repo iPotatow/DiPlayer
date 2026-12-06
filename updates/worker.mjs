@@ -1,7 +1,22 @@
-const latestKey = 'diplayer/latest.apk';
-const maxBytes = 64 * 1024 * 1024;
+const targets = [
+  {
+    latestKey: 'diplayer/latest.apk',
+    manifest: '/latest.json',
+    artifact: /^\/apk\/([1-9][0-9]{0,9})-([0-9a-f]{64})\.apk$/,
+    maxBytes: 64 * 1024 * 1024,
+    contentType: 'application/vnd.android.package-archive',
+    filename: 'DiPlayer-arm64.apk',
+  },
+  {
+    latestKey: 'diplayer/latest-macos-arm64.pkg',
+    manifest: '/macos/latest.json',
+    artifact: /^\/macos\/pkg\/([1-9][0-9]{0,9})-([0-9a-f]{64})\.pkg$/,
+    maxBytes: 96 * 1024 * 1024,
+    contentType: 'application/vnd.apple.installer+xml',
+    filename: 'DiPlayer-macOS-arm64.pkg',
+  },
+];
 const digestPattern = /^[0-9a-f]{64}$/;
-const apkPath = /^\/apk\/([1-9][0-9]{0,9})-([0-9a-f]{64})\.apk$/;
 const privateResponse = { 'Cache-Control': 'private, no-store' };
 const issuer = 'https://token.actions.githubusercontent.com';
 const audience = 'diplayer-update-publisher';
@@ -63,31 +78,31 @@ async function canPublish(request) {
   }
 }
 
-function releaseMetadata(object) {
+function releaseMetadata(object, target) {
   if (!object) return null;
   const metadata = object.customMetadata ?? {};
   const versionCode = Number(metadata['version-code']);
   const versionName = metadata['version-name'];
   const sha256 = metadata.sha256;
   if (!validVersionCode(versionCode) || !versionName ||
-      !digestPattern.test(sha256 ?? '') || object.size <= 0 || object.size > maxBytes) {
+      !digestPattern.test(sha256 ?? '') || object.size <= 0 || object.size > target.maxBytes) {
     return null;
   }
   const notes = new TextDecoder().decode(decodeBase64(metadata['notes-base64'] ?? ''));
   return { versionCode, versionName, sha256, notes, size: object.size };
 }
 
-async function publish(request, bucket, apk) {
+async function publish(request, bucket, target, artifact) {
   if (!await canPublish(request)) return status(401);
-  const versionCode = Number(apk[1]);
-  const sha256 = apk[2];
+  const versionCode = Number(artifact[1]);
+  const sha256 = artifact[2];
   const versionName = request.headers.get('X-DiPlayer-Version') ?? '';
   const notes = request.headers.get('X-DiPlayer-Notes') ?? '';
   const size = Number(request.headers.get('Content-Length'));
   if (!validVersionCode(versionCode) ||
       !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(versionName) ||
       !/^[A-Za-z0-9+/]{0,1368}={0,2}$/.test(notes) ||
-      !Number.isInteger(size) || size <= 0 || size > maxBytes || !request.body) {
+      !Number.isInteger(size) || size <= 0 || size > target.maxBytes || !request.body) {
     return status(400, 'Invalid release metadata');
   }
   try {
@@ -96,17 +111,17 @@ async function publish(request, bucket, apk) {
     return status(400, 'Invalid release notes');
   }
 
-  const previous = await bucket.head(latestKey);
-  const current = releaseMetadata(previous);
+  const previous = await bucket.head(target.latestKey);
+  const current = releaseMetadata(previous, target);
   if (previous && !current) return status(409, 'Existing release metadata is invalid');
   if (current?.versionCode === versionCode && current.sha256 === sha256) return status(204);
   if (current && current.versionCode >= versionCode) return status(409, 'Use a higher versionCode');
 
-  const written = await bucket.put(latestKey, request.body, {
+  const written = await bucket.put(target.latestKey, request.body, {
     sha256,
     onlyIf: previous ? { etagMatches: previous.etag } : { etagDoesNotMatch: '*' },
-    customMetadata: { 'version-code': apk[1], 'version-name': versionName, sha256, 'notes-base64': notes },
-    httpMetadata: { contentType: 'application/vnd.android.package-archive' },
+    customMetadata: { 'version-code': artifact[1], 'version-name': versionName, sha256, 'notes-base64': notes },
+    httpMetadata: { contentType: target.contentType },
   });
   return written ? status(201) : status(409, 'Release changed during upload');
 }
@@ -114,16 +129,17 @@ async function publish(request, bucket, apk) {
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
-    const manifest = url.pathname === '/latest.json';
-    const apk = apkPath.exec(url.pathname);
-    if (!manifest && !apk) return status(404);
+    const target = targets.find(entry => url.pathname === entry.manifest || entry.artifact.test(url.pathname));
+    if (!target) return status(404);
+    const manifest = url.pathname === target.manifest;
+    const artifact = target.artifact.exec(url.pathname);
 
     try {
-      if (apk && request.method === 'PUT') return await publish(request, env.UPDATES, apk);
+      if (artifact && request.method === 'PUT') return await publish(request, env.UPDATES, target, artifact);
       if (request.method !== 'GET' && request.method !== 'HEAD') return status(405);
 
-      const latest = await env.UPDATES.head(latestKey);
-      const release = releaseMetadata(latest);
+      const latest = await env.UPDATES.head(target.latestKey);
+      const release = releaseMetadata(latest, target);
       if (!release) return status(latest ? 503 : 404);
 
       const head = request.method === 'HEAD';
@@ -132,12 +148,12 @@ export default {
           ? new Response(null, { headers: { ...privateResponse, 'Content-Type': 'application/json' } })
           : Response.json(release, { headers: privateResponse });
       }
-      if (apk[1] !== String(release.versionCode) || apk[2] !== release.sha256) return status(412);
+      if (artifact[1] !== String(release.versionCode) || artifact[2] !== release.sha256) return status(412);
 
       const headers = new Headers({
         ...privateResponse,
-        'Content-Type': 'application/vnd.android.package-archive',
-        'Content-Disposition': 'attachment; filename="DiPlayer-arm64.apk"',
+        'Content-Type': target.contentType,
+        'Content-Disposition': 'attachment; filename="' + target.filename + '"',
         'Content-Length': String(latest.size),
         ETag: latest.httpEtag,
       });
@@ -148,7 +164,7 @@ export default {
       const cached = await cache.match(cacheKey);
       if (cached) return new Response(cached.body, { headers });
 
-      const object = await env.UPDATES.get(latestKey, { onlyIf: { etagMatches: latest.etag } });
+      const object = await env.UPDATES.get(target.latestKey, { onlyIf: { etagMatches: latest.etag } });
       if (!object?.body || object.version !== latest.version) return status(412);
       const response = new Response(object.body, { headers });
       const cachedResponse = response.clone();
