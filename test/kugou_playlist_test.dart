@@ -154,6 +154,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Defaults to the highest quality offered without FLAC', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      _store,
+      (_) async => jsonEncode(_session.toJson()),
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(_store, null));
+    final api = _PlaylistApi(
+      downloadsEnabled: true,
+      sourceQualities: [
+        KugouDownloadQuality.standard,
+        KugouDownloadQuality.high,
+      ],
+    )..sourceUrl = 'https://audio.test/source.js';
+    await tester.pumpWidget(MaterialApp(home: KugouPage(createApi: () => api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的自建歌单'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('320 kbps'), findsOneWidget);
+    await tester.tap(find.byTooltip('下载到 U 盘'));
+    await tester.pumpAndSettle();
+    expect(api.downloaded, [('测试曲目', KugouDownloadQuality.high)]);
+  });
+
   testWidgets('Downloads a song and reports a batch spanning multiple pages', (
     tester,
   ) async {
@@ -182,6 +209,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.sourceUrl, link);
     expect(find.text('测试洛雪音源'), findsOneWidget);
+    expect(find.text('FLAC 无损'), findsOneWidget);
     await tester.tap(find.text('更换音源'));
     await tester.pumpAndSettle();
     expect(find.text(link), findsOneWidget);
@@ -267,9 +295,11 @@ class _PlaylistApi extends KugouPlaylistApi {
   _PlaylistApi({
     this.status = KugouQrStatus.confirm,
     this.downloadsEnabled = false,
+    this.sourceQualities = KugouDownloadQuality.values,
   });
 
   final bool downloadsEnabled;
+  final List<KugouDownloadQuality> sourceQualities;
   final songPages = <int>[];
   final downloaded = <(String, KugouDownloadQuality)>[];
   int refreshes = 0;
@@ -359,11 +389,7 @@ class _PlaylistApi extends KugouPlaylistApi {
   Future<LxDownloadSource?> downloadSource({String? url}) async {
     if (url != null) sourceUrl = url;
     if (sourceUrl == null) return null;
-    return (
-      name: '测试洛雪音源',
-      url: sourceUrl,
-      qualities: KugouDownloadQuality.values,
-    );
+    return (name: '测试洛雪音源', url: sourceUrl, qualities: sourceQualities);
   }
 
   String? sourceUrl;

@@ -395,11 +395,22 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   final _failures =
       <KugouDownloadQuality, Map<String, ({KugouSong song, String reason})>>{};
   String? _destination;
-  KugouDownloadQuality _quality = KugouDownloadQuality.standard;
+  KugouDownloadQuality? _preferredQuality;
   LxDownloadSource? _source;
   bool _sourceBusy = true;
   bool _busy = false, _batch = false, _stop = false;
   String? _active, _message;
+
+  KugouDownloadQuality get _quality {
+    final offered = _source?.qualities ?? const <KugouDownloadQuality>[];
+    final preferred = _preferredQuality;
+    if (preferred != null && offered.contains(preferred)) return preferred;
+    // The enum is ordered from lowest to highest quality.
+    return KugouDownloadQuality.values.reversed.firstWhere(
+      offered.contains,
+      orElse: () => KugouDownloadQuality.lossless,
+    );
+  }
 
   @override
   void initState() {
@@ -470,8 +481,6 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       if (!mounted || source == null || source.qualities.isEmpty) return;
       setState(() {
         _source = source;
-        if (!source.qualities.contains(_quality))
-          _quality = source.qualities.first;
         if (url != null) {
           _status.clear();
           _failures.clear();
@@ -735,7 +744,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                         enabled: canDownload,
                         initialValue: _quality,
                         onSelected: (quality) =>
-                            setState(() => _quality = quality),
+                            setState(() => _preferredQuality = quality),
                         itemBuilder: (_) => [
                           for (final quality
                               in _source?.qualities ?? <KugouDownloadQuality>[])

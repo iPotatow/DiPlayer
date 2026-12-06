@@ -27,6 +27,23 @@ void main() {
   runApp(const DiPlayer());
 }
 
+bool get _touchCar => defaultTargetPlatform == TargetPlatform.android;
+
+WidgetStateProperty<Color?> _controlOverlay(Color color) {
+  final showHover = !_touchCar;
+  return WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.disabled)) return Colors.transparent;
+    if (states.contains(WidgetState.pressed))
+      return color.withValues(alpha: .12);
+    if (states.contains(WidgetState.focused))
+      return color.withValues(alpha: .10);
+    if (showHover && states.contains(WidgetState.hovered)) {
+      return color.withValues(alpha: .08);
+    }
+    return Colors.transparent;
+  });
+}
+
 class DiPlayer extends StatelessWidget {
   const DiPlayer({super.key});
 
@@ -44,6 +61,7 @@ class DiPlayer extends StatelessWidget {
             surfaceContainerHighest: selected,
           ),
       scaffoldBackgroundColor: Colors.transparent,
+      hoverColor: _touchCar ? Colors.transparent : null,
       dividerColor: line,
       iconTheme: const IconThemeData(color: ink, size: 24),
       actionIconTheme: ActionIconThemeData(
@@ -75,12 +93,20 @@ class DiPlayer extends StatelessWidget {
         thumbColor: accentInk,
         trackHeight: 5,
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          backgroundColor: accent,
-          foregroundColor: Colors.white,
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          overlayColor: _touchCar ? _controlOverlay(accentInk) : null,
         ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style:
+            FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+            ).copyWith(
+              overlayColor: _touchCar ? _controlOverlay(Colors.white) : null,
+            ),
       ),
       listTileTheme: const ListTileThemeData(minTileHeight: 56, textColor: ink),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -88,10 +114,12 @@ class DiPlayer extends StatelessWidget {
           minimumSize: const Size(48, 48),
           foregroundColor: ink,
           side: const BorderSide(color: line),
-        ),
+        ).copyWith(overlayColor: _touchCar ? _controlOverlay(ink) : null),
       ),
       iconButtonTheme: IconButtonThemeData(
-        style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+        style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
+        ).copyWith(overlayColor: _touchCar ? _controlOverlay(ink) : null),
       ),
     ),
     builder: (context, child) {
@@ -1694,6 +1722,7 @@ class _DeckState extends State<Deck>
   );
 
   Widget playbackModeButton({bool labeled = false}) => PopupMenuButton<String>(
+    style: ButtonStyle(overlayColor: _controlOverlay(accentInk)),
     tooltip: player.shuffle
         ? '播放模式 · 随机 · ${player.repeat.label}'
         : '播放模式 · ${player.repeat.label}',
@@ -2415,32 +2444,19 @@ class _DeckState extends State<Deck>
     VoidCallback? activate, {
     required double size,
     bool primary = false,
-  }) {
-    final glyph = Icon(icon, size: size * (primary ? .42 : .40));
-    return IconButton(
-      tooltip: label,
-      onPressed: activate,
-      style: IconButton.styleFrom(
-        fixedSize: Size.square(size),
-        foregroundColor: primary ? Colors.white : ink,
-        disabledForegroundColor: muted,
-        padding: EdgeInsets.zero,
-        overlayColor: primary ? accentInk : ink,
-      ),
-      icon: primary
-          ? SizedBox.square(
-              dimension: size - 10,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: activate == null ? selected : accentInk,
-                  shape: BoxShape.circle,
-                ),
-                child: glyph,
-              ),
-            )
-          : glyph,
-    );
-  }
+  }) => IconButton(
+    tooltip: label,
+    onPressed: activate,
+    style: IconButton.styleFrom(
+      fixedSize: Size.square(size),
+      foregroundColor: primary ? Colors.white : ink,
+      disabledForegroundColor: muted,
+      backgroundColor: primary ? accentInk : null,
+      disabledBackgroundColor: primary ? selected : null,
+      padding: EdgeInsets.zero,
+    ).copyWith(overlayColor: _controlOverlay(primary ? Colors.white : ink)),
+    icon: Icon(icon, size: size * (primary ? .42 : .40)),
+  );
 
   Widget trackRow(
     Track track,
@@ -2660,6 +2676,7 @@ class _ProgressState extends State<Progress> {
       maximum,
     );
     final slider = Slider(
+      overlayColor: _controlOverlay(accentInk),
       padding: EdgeInsets.symmetric(
         horizontal: widget.car || widget.compact ? 1 : 10,
       ),
@@ -2708,7 +2725,6 @@ class _ProgressState extends State<Progress> {
                     disabledActiveTrackColor: muted,
                     disabledInactiveTrackColor: surfaceOutline,
                     thumbColor: accentInk,
-                    overlayColor: selected.withValues(alpha: .68),
                     overlayShape: const RoundSliderOverlayShape(
                       overlayRadius: 12,
                     ),
