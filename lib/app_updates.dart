@@ -14,7 +14,6 @@ const _server = String.fromEnvironment(
 );
 const _idleTimeout = Duration(seconds: 15);
 const _maxApkBytes = 64 * 1024 * 1024;
-final _tokenPattern = RegExp(r'^[a-f0-9]{48}$');
 final _hashPattern = RegExp(r'^[0-9a-f]{64}$');
 
 class _Release {
@@ -56,10 +55,7 @@ class _UpdateDialog extends StatefulWidget {
 }
 
 class _UpdateDialogState extends State<_UpdateDialog> {
-  final _tokenInput = TextEditingController();
   HttpClient? _request;
-  String? _token;
-  bool _needsToken = false;
   Directory? _download;
   String? _current;
   _Release? _release;
@@ -78,7 +74,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   @override
   void dispose() {
     _request?.close(force: true);
-    _tokenInput.dispose();
     if (!_installerOpened && _apk != null) unawaited(_delete(_download));
     super.dispose();
   }
@@ -103,7 +98,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         .getUrl(host.resolve(path))
         .timeout(_idleTimeout);
     request.followRedirects = false;
-    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
     return request.close().timeout(_idleTimeout);
   }
 
@@ -121,7 +115,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _operation = _Operation.check;
       _release = null;
       _message = null;
-      _needsToken = false;
     });
     final client = _startRequest();
     try {
@@ -132,16 +125,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       final currentName = installed!['versionName'] as String;
       final currentCode = installed['versionCode'] as int;
       setState(() => _current = currentName);
-      _token = installed['readToken'] as String?;
-      if (_token == null) {
-        setState(() => _needsToken = true);
-        return;
-      }
       final response = await _get(client, '/latest.json');
-      if (response.statusCode == HttpStatus.unauthorized) {
-        setState(() => _needsToken = true);
-        throw const _UpdateFailure('更新口令无效，请重新输入。');
-      }
       if (response.statusCode == HttpStatus.notFound) {
         throw const _UpdateFailure('暂时没有发布可下载的版本。');
       }
@@ -173,29 +157,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     }
   }
 
-  Future<void> _saveToken() async {
-    final token = _tokenInput.text.trim().toLowerCase();
-    if (!_tokenPattern.hasMatch(token)) {
-      setState(() => _message = '请输入 48 位更新口令。');
-      return;
-    }
-    setState(() => _operation = _Operation.check);
-    try {
-      await _channel.invokeMethod<void>('saveReadToken', token);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _operation = null;
-          _message = '无法保存更新口令，请重试。';
-        });
-      }
-      return;
-    }
-    if (!mounted) return;
-    _tokenInput.clear();
-    await _check();
-  }
-
   Future<void> _fetchApk() async {
     final release = _release!;
     setState(() {
@@ -212,8 +173,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         client,
         '/apk/${release.code}-${release.sha256}.apk',
       );
-      if (response.statusCode == HttpStatus.unauthorized ||
-          response.statusCode == HttpStatus.preconditionFailed) {
+      if (response.statusCode == HttpStatus.preconditionFailed) {
         releaseChanged = true;
         return;
       }
@@ -332,20 +292,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_current != null) Text('当前版本 $_current'),
-                if (_needsToken)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: TextField(
-                      controller: _tokenInput,
-                      obscureText: true,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: const InputDecoration(
-                        labelText: '更新口令',
-                        helperText: '首次使用时输入 DiPlayer 的更新口令。',
-                      ),
-                    ),
-                  ),
                 if (_operation == _Operation.check) const Text('正在检查更新…'),
                 if (release != null) ...[
                   Text(
@@ -383,17 +329,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             ),
           if (_operation == null)
             FilledButton(
-              onPressed: _needsToken
-                  ? _saveToken
-                  : _apk != null
+              onPressed: _apk != null
                   ? _install
                   : release != null
                   ? _fetchApk
                   : _check,
               child: Text(
-                _needsToken
-                    ? '保存并检查'
-                    : _apk != null
+                _apk != null
                     ? '安装更新'
                     : release != null
                     ? '下载更新'

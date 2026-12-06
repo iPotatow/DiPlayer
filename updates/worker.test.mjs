@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, sign, timingSafeEqual } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 
 import worker from './worker.mjs';
 
-test('keeps one authenticated release and gates the edge cache by the live version', async t => {
-  const token = '12'.repeat(24);
+test('keeps one publicly readable release and gates the edge cache by the live version', async t => {
   const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
   const atOrigin = path => 'https://diplayer.example' + path;
   const bearer = value => ({ Authorization: 'Bearer ' + value });
@@ -54,25 +53,16 @@ test('keeps one authenticated release and gates the edge cache by the live versi
     assert.equal(options.redirect, 'manual');
     return Response.json({ keys: [publicKey] });
   });
-  const previousCompare = Object.getOwnPropertyDescriptor(crypto.subtle, 'timingSafeEqual');
-  Object.defineProperty(crypto.subtle, 'timingSafeEqual', {
-    configurable: true,
-    value: (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b)),
-  });
-  t.after(() => {
-    if (previousCompare) Object.defineProperty(crypto.subtle, 'timingSafeEqual', previousCompare);
-    else delete crypto.subtle.timingSafeEqual;
-    delete globalThis.caches;
-  });
+  t.after(() => { delete globalThis.caches; });
   globalThis.caches = { default: {
     async match(key) { return cached.get(key)?.clone(); },
     async put(key, value) { cached.set(key, value); },
   } };
-  const env = { UPDATES: bucket, READ_TOKEN_HASH: sha256(token) };
+  const env = { UPDATES: bucket };
   const context = { waitUntil(promise) { pending.push(promise); } };
   const pending = [];
-  const get = (path, key = token) => worker.fetch(
-    new Request(atOrigin(path), { headers: bearer(key) }), env, context,
+  const get = (path, key) => worker.fetch(
+    new Request(atOrigin(path), key ? { headers: bearer(key) } : {}), env, context,
   );
   const route = (code, bytes) => '/apk/' + code + '-' + sha256(bytes) + '.apk';
   function put(code, bytes, jwt = identity(), path = route(code, bytes)) {
@@ -84,8 +74,9 @@ test('keeps one authenticated release and gates the edge cache by the live versi
     }), env, context);
   }
 
-  assert.equal((await get('/latest.json', '00'.repeat(24))).status, 401);
+  assert.equal((await get('/latest.json', '00'.repeat(24))).status, 404);
   assert.equal((await get('/latest.json')).status, 404);
+  assert.equal((await put(2, 'apk 2', '12'.repeat(24))).status, 401);
   assert.equal((await put(2, 'apk 2', identity({ ref: 'refs/heads/other' }))).status, 401);
   assert.equal((await put(2, 'apk 2')).status, 201);
   assert.deepEqual(await (await get('/latest.json')).json(), {
@@ -96,7 +87,7 @@ test('keeps one authenticated release and gates the edge cache by the live versi
   assert.equal(await download.text(), 'apk 2');
   await Promise.all(pending);
   assert.equal(cached.size, 1);
-  assert.equal((await get(route(2, 'apk 2'), '00'.repeat(24))).status, 401);
+  assert.equal((await get(route(2, 'apk 2'), '00'.repeat(24))).status, 200);
   assert.equal(await (await get(route(2, 'apk 2'))).text(), 'apk 2');
   assert.equal((await put(2, 'apk 2')).status, 204);
   assert.equal((await put(1, 'old')).status, 409);

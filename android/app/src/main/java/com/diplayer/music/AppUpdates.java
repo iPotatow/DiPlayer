@@ -29,6 +29,7 @@ final class AppUpdates {
         PackageManager packages = activity.getPackageManager();
         String packageName = activity.getPackageName();
         SharedPreferences settings = activity.getSharedPreferences("app-updates", Activity.MODE_PRIVATE);
+        if (settings.contains("readToken")) settings.edit().remove("readToken").apply();
         File cache = new File(activity.getCacheDir(), "app-updates");
         new MethodChannel(messenger, CHANNEL).setMethodCallHandler((call, reply) -> {
             try {
@@ -38,17 +39,7 @@ final class AppUpdates {
                         Map<String, Object> info = new HashMap<>();
                         info.put("versionName", installed.versionName);
                         info.put("versionCode", versionCode(installed));
-                        info.put("readToken", settings.getString("readToken", null));
                         reply.success(info);
-                        return;
-                    }
-                    case "saveReadToken": {
-                        String token = call.arguments();
-                        if (token == null || !token.matches("[a-f0-9]{48}")) {
-                            throw new IOException("Invalid update read token");
-                        }
-                        settings.edit().putString("readToken", token).apply();
-                        reply.success(null);
                         return;
                     }
                     case "cacheDirectory":

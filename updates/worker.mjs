@@ -19,14 +19,6 @@ function validVersionCode(code) {
   return Number.isInteger(code) && code > 0 && code <= 2100000000;
 }
 
-async function canRead(request, env) {
-  const token = request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{48})$/)?.[1];
-  if (!token || !digestPattern.test(env.READ_TOKEN_HASH ?? '')) return false;
-  const actual = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  const expected = Uint8Array.from(env.READ_TOKEN_HASH.match(/../g), byte => parseInt(byte, 16));
-  return crypto.subtle.timingSafeEqual(actual, expected);
-}
-
 function rejectPublisher(outcome, details = {}) {
   console.warn(JSON.stringify({ action: 'publish-auth', outcome, ...details }));
   return false;
@@ -129,7 +121,6 @@ export default {
     try {
       if (apk && request.method === 'PUT') return await publish(request, env.UPDATES, apk);
       if (request.method !== 'GET' && request.method !== 'HEAD') return status(405);
-      if (!await canRead(request, env)) return status(401);
 
       const latest = await env.UPDATES.head(latestKey);
       const release = releaseMetadata(latest);
