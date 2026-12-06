@@ -20,7 +20,7 @@ ARM64 包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车�
 
 ![DiPlayer 横屏首页，左侧是播放控制，右侧是 U 盘曲库](assets/features.webp)
 
-*当前源码的 1080p 界面，使用示例曲库渲染。* [查看早期浅色设计稿](DiPlayer%20浅色设计稿)
+*当前源码的 1080p 界面，使用示例曲库渲染。*
 
 - **找歌和整理曲库** · 按歌单、曲目或歌手浏览。U 盘中的音乐目录会自动显示为歌单。搜索支持歌名、歌手、文件名、歌单名和中文拼音。收藏、最近播放和本地歌单可离线使用。
 - **续播和调整队列** · 拔出 U 盘时保存当前曲目、进度和队列，重新连接原目录后可手动续播。队列支持插播、调序和移除歌曲。车机将媒体命令交给 DiPlayer 时，可控制切歌、播放、暂停和进度。
@@ -46,7 +46,7 @@ flutter test
 flutter build apk --debug --target-platform android-arm64
 ```
 
-调试包生成于 `build/app/outputs/flutter-apk/app-debug.apk`。正式签名、测试包校验值和待验证的实车项目见[项目交接](项目交接.md)。
+调试包生成于 `build/app/outputs/flutter-apk/app-debug.apk`。正式签名、发布流程和待验证的实车项目见[项目交接](项目交接.md)。
 
 ## 许可证
 
