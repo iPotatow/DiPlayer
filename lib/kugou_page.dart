@@ -834,18 +834,25 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: _active == key && song.canDownload
-                          ? const SizedBox.square(
-                              dimension: 24,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : IconButton(
-                              onPressed: canDownload && song.canDownload
-                                  ? () => _download(single: song)
-                                  : null,
-                              tooltip: '下载到 U 盘',
-                              icon: const Icon(DeckIcons.download),
-                            ),
+                      trailing: SizedBox.square(
+                        dimension: 48,
+                        child: _active == key && song.canDownload
+                            ? const Center(
+                                child: SizedBox.square(
+                                  dimension: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            : IconButton(
+                                onPressed: canDownload && song.canDownload
+                                    ? () => _download(single: song)
+                                    : null,
+                                tooltip: '下载到 U 盘',
+                                icon: const Icon(DeckIcons.download),
+                              ),
+                      ),
                     );
                   },
                 ),

@@ -89,10 +89,20 @@ void main() {
     expect(tester.getRect(backdrop).bottom * 1.5, 1080);
     expect(tester.widget<DecoratedBox>(backdrop).decoration, carSurface);
 
-    await tester.tap(find.byTooltip('曲库'));
-    await tester.pump();
-    expect(tester.getRect(rail), nav);
-    expect(tester.takeException(), isNull);
+    List<Rect> buttonRects() => [
+      for (final label in ['首页', '曲库', '正在播放'])
+        tester.getRect(find.byTooltip(label)),
+      tester.getRect(picker),
+    ];
+
+    final initialButtons = buttonRects();
+    for (final label in ['曲库', '正在播放', '首页']) {
+      await tester.tap(find.byTooltip(label));
+      await tester.pump();
+      expect(tester.getRect(rail), nav);
+      expect(buttonRects(), initialButtons, reason: 'After selecting $label');
+      expect(tester.takeException(), isNull);
+    }
   });
 
   for (final (height, padding) in [

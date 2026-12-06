@@ -103,7 +103,8 @@ class DiPlayer extends StatelessWidget {
       // the full 1920:1080 display ratio. Some firmware still forwards
       // the original system-bar padding to Flutter.
       final scale = media.size.width / 1920;
-      final cropped = media.size.width >= 900 &&
+      final cropped =
+          media.size.width >= 900 &&
           (media.size.height - 900 * scale).abs() <= 4 * scale;
       bool stale(double inset, double expected) =>
           inset > 0 && (inset - expected * scale).abs() <= 4 * scale;
@@ -578,10 +579,11 @@ class _DeckState extends State<Deck>
               separatorBuilder: (_, _) => const SizedBox(height: 9),
               itemBuilder: (_, index) {
                 final (destination, label, icon) = destinations[index];
+                final active = page == destination;
                 return IconButton(
                   key: ValueKey(('car-navigation', destination)),
                   tooltip: label,
-                  isSelected: page == destination,
+                  isSelected: active,
                   onPressed: () => navigate(destination),
                   style: IconButton.styleFrom(
                     minimumSize: const Size(60, 56),
@@ -589,16 +591,19 @@ class _DeckState extends State<Deck>
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  icon: Icon(icon, size: carNavIconSize, color: ink),
-                  selectedIcon: DecoratedBox(
+                  icon: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: selected,
+                      color: active ? selected : null,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: SizedBox(
                       width: 62,
                       height: 48,
-                      child: Icon(icon, color: accentInk, size: carNavIconSize),
+                      child: Icon(
+                        icon,
+                        color: active ? accentInk : ink,
+                        size: carNavIconSize,
+                      ),
                     ),
                   ),
                 );
@@ -1258,12 +1263,13 @@ class _DeckState extends State<Deck>
           );
   }
 
-  Widget refreshLibraryButton() =>
-      player.loading || player.error != null || player.source.isEmpty
+  Widget refreshLibraryButton() => player.source.isEmpty
       ? const SizedBox.shrink()
       : IconButton(
           tooltip: '刷新曲库',
-          onPressed: () => player.send('scan'),
+          onPressed: player.loading || player.error != null
+              ? null
+              : () => player.send('scan'),
           icon: const Icon(DeckIcons.refresh, size: 22),
         );
 
@@ -1356,7 +1362,7 @@ class _DeckState extends State<Deck>
                       : '搜曲名或歌手',
                   prefixIcon: const Icon(DeckIcons.search, size: 21),
                   suffixIcon: librarySearch.text.isEmpty
-                      ? null
+                      ? const SizedBox.shrink()
                       : IconButton(
                           tooltip: '清除搜索',
                           icon: const Icon(DeckIcons.close),
@@ -2585,11 +2591,19 @@ class _DeckState extends State<Deck>
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (player.isFavorite(track))
-              const Padding(
-                padding: EdgeInsets.only(right: 6),
-                child: Icon(DeckIcons.favorited, size: 16, color: accentInk),
-              ),
+            SizedBox(
+              width: 22,
+              child: player.isFavorite(track)
+                  ? const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: Icon(
+                        DeckIcons.favorited,
+                        size: 16,
+                        color: accentInk,
+                      ),
+                    )
+                  : null,
+            ),
             Text(
               formatTime(track.duration),
               style: const TextStyle(color: muted),
@@ -2719,16 +2733,27 @@ class _ProgressState extends State<Progress> {
             }
           : null,
     );
+    if (widget.compact && !widget.car) {
+      return SizedBox(height: 24, child: slider);
+    }
+    final timeStyle = TextStyle(
+      color: widget.car ? muted : null,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final durationLabel = Text(formatTime(end), style: timeStyle);
+    final elapsedLabel = Stack(
+      alignment: AlignmentDirectional.centerStart,
+      children: [
+        ExcludeSemantics(child: Opacity(opacity: 0, child: durationLabel)),
+        Text(formatTime(value.round()), style: timeStyle),
+      ],
+    );
     if (widget.car) {
-      const timeStyle = TextStyle(
-        color: muted,
-        fontFeatures: [FontFeature.tabularFigures()],
-      );
       return SizedBox(
         height: 54,
         child: Row(
           children: [
-            Text(formatTime(value.round()), style: timeStyle),
+            elapsedLabel,
             const SizedBox(width: 10),
             Expanded(
               child: SizedBox.expand(
@@ -2749,15 +2774,14 @@ class _ProgressState extends State<Progress> {
               ),
             ),
             const SizedBox(width: 10),
-            Text(formatTime(end), style: timeStyle),
+            durationLabel,
           ],
         ),
       );
     }
-    if (widget.compact) return SizedBox(height: 24, child: slider);
     return Row(
       children: [
-        Text(formatTime(value.round())),
+        elapsedLabel,
         Expanded(
           child: Stack(
             alignment: Alignment.center,
@@ -2785,7 +2809,7 @@ class _ProgressState extends State<Progress> {
             ],
           ),
         ),
-        Text(formatTime(end)),
+        durationLabel,
       ],
     );
   }
