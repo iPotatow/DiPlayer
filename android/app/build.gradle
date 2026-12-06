@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+    id 'dev.flutter.flutter-gradle-plugin'
+}
+
+def signingStore = providers.environmentVariable('DIPLAYER_KEYSTORE')
+def signingPassword = providers.environmentVariable('DIPLAYER_STORE_PASSWORD')
+def signingKeyPassword = providers.environmentVariable('DIPLAYER_KEY_PASSWORD')
+
+android {
+    namespace 'com.diplayer.music'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.diplayer.music'
+        minSdkVersion(23)
+        // Keep the car's existing system-bar contract.
+        targetSdk 28
+        versionCode flutter.versionCode
+        versionName flutter.versionName
+    }
+    signingConfigs {
+        if (signingStore.isPresent()) {
+            release {
+                storeFile file(signingStore.get())
+                storePassword signingPassword.get()
+                keyAlias 'diplayer'
+                keyPassword signingKeyPassword.get()
+            }
+        }
+    }
+    buildTypes {
+        configureEach {
+            ndk.abiFilters.clear()
+            ndk.abiFilters.add('arm64-v8a')
+        }
+        release {
+            if (signingStore.isPresent()) signingConfig signingConfigs.release
+        }
+    }
+    lint {
+        // This APK is distributed directly to head units and retains the 1.6 target SDK.
+        disable 'ExpiredTargetSdkVersion'
+    }
+}
+
+dependencies { implementation 'androidx.core:core:1.13.1' }
+
+flutter { source '../..' }
