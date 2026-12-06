@@ -271,6 +271,15 @@ void main() {
           homePlayButton = tester.getRect(transport);
           final progress = tester.getRect(find.byType(Progress));
           final queue = tester.getRect(playbackQueue);
+          final details = tester.getRect(
+            find.byKey(const ValueKey('car-playback-track')),
+          );
+          expect(progress.top, tester.getTopLeft(controls).dy);
+          expect(progress.left, details.left);
+          expect(progress.bottom, details.top);
+          expect(details.center.dy, homePlayButton.center.dy);
+          expect(details.right, lessThan(homePlayButton.left));
+          expect(queue.right, progress.right);
           final play = tester.widget<IconButton>(
             find.byWidgetPredicate(
               (widget) => widget is IconButton && widget.tooltip == '播放',
@@ -345,16 +354,26 @@ void main() {
           expect(controls.right * 1.5, 1920 - 32 * 1.5);
           expect(controls.bottom * 1.5, 984 - 14 * 1.5);
           expect(tester.getRect(transport), homePlayButton);
-          expect(tester.getSize(transport), const Size.square(64));
+          expect(tester.getSize(transport), const Size.square(52));
           final previousButton = tester.getRect(find.byTooltip('上一首'));
-          expect(previousButton.size, const Size.square(58));
-          expect(previousButton.left, closeTo(controls.left, 1));
-          expect(tester.getSize(find.byTooltip('下一首')), const Size.square(58));
+          final nextButton = tester.getRect(find.byTooltip('下一首'));
+          final mode = tester.getRect(find.byType(PopupMenuButton<String>));
+          final queue = tester.getRect(playbackQueue);
+          expect(previousButton.size, const Size.square(48));
+          expect(nextButton.size, const Size.square(48));
+          expect(mode.right, lessThan(previousButton.left));
+          expect(previousButton.right, lessThan(homePlayButton!.left));
+          expect(nextButton.left, greaterThan(homePlayButton.right));
+          expect(nextButton.right, lessThan(queue.left));
+          expect(queue.right, controls.right);
           final progress = tester.getRect(find.byType(Progress));
-          expect(
-            progress.left,
-            greaterThan(tester.getRect(playbackQueue).right),
+          expect(progress.left, controls.left);
+          expect(progress.bottom, lessThan(queue.top));
+          final details = tester.getRect(
+            find.byKey(const ValueKey('car-playback-track')),
           );
+          expect(details.left, controls.left);
+          expect(details.right, lessThan(mode.left));
           expect(progress.right, controls.right);
           final cover = tester.getRect(
             find.byKey(const ValueKey('car-playing-cover')),
@@ -364,6 +383,12 @@ void main() {
           expect(find.text('正在播放'), findsNothing);
           expect(find.text('播放队列'), findsNothing);
           expect(playbackQueue.hitTestable(), findsOneWidget);
+          await tester.tap(find.byType(Slider));
+          await tester.pumpAndSettle();
+          expect(
+            calls.lastWhere((call) => call.method == 'seek').arguments,
+            closeTo(12000, 20),
+          );
         }
         await tester.tap(playbackQueue.hitTestable());
         await tester.pumpAndSettle();
