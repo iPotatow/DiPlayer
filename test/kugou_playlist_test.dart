@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:diplayer/kugou_page.dart';
@@ -190,7 +191,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('320 kbps'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('下载到 U 盘'));
+    final download = find.byTooltip('下载到 U 盘');
+    final controlSize = tester.getSize(download);
+    final completing = Completer<void>();
+    api.downloadGate = completing.future;
+    await tester.tap(download);
+    await tester.pump();
+    await tester.pump();
+    final activeRow = tester.widget<ListTile>(
+      find.widgetWithText(ListTile, '测试曲目'),
+    );
+    expect(activeRow.trailing, isA<SizedBox>());
+    final trailing = activeRow.trailing! as SizedBox;
+    expect(Size(trailing.width!, trailing.height!), controlSize);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    completing.complete();
+    api.downloadGate = null;
     await tester.pumpAndSettle();
     expect(find.text('已保存到 U 盘的「我的自建歌单」歌单。'), findsOneWidget);
     expect(api.downloaded, [('测试曲目', KugouDownloadQuality.high)]);
@@ -257,6 +273,7 @@ class _PlaylistApi extends KugouPlaylistApi {
   final songPages = <int>[];
   final downloaded = <(String, KugouDownloadQuality)>[];
   int refreshes = 0;
+  Future<void>? downloadGate;
 
   final KugouQrStatus status;
   final pages = <int>[];
@@ -364,6 +381,7 @@ class _PlaylistApi extends KugouPlaylistApi {
     expect(destination, 'content://test/tree/usb');
     expect(playlistName, '我的自建歌单');
     downloaded.add((song.title, quality));
+    await downloadGate;
     if (song.title != '测试曲目') throw const KugouException('酷狗未提供完整 MP3。');
     return KugouDownloadResult.saved;
   }
