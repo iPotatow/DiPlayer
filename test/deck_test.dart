@@ -85,10 +85,17 @@ void main() {
     expect(find.byIcon(DeckIcons.library), findsOneWidget);
     expect(find.byIcon(DeckIcons.nowPlaying), findsOneWidget);
 
-    final backdrop = find.byKey(const ValueKey('car-surface-backdrop'));
+    final backdrop = find.byKey(const ValueKey('deck-backdrop'));
     expect(tester.getRect(backdrop).top, 0);
     expect(tester.getRect(backdrop).bottom * 1.5, 1080);
-    expect(tester.widget<DecoratedBox>(backdrop).decoration, carSurface);
+    final layers = tester.widgetList<DecoratedBox>(
+      find.descendant(of: backdrop, matching: find.byType(DecoratedBox)),
+    );
+    final gradients = layers
+        .map((layer) => (layer.decoration as BoxDecoration).gradient)
+        .toList();
+    expect(gradients.whereType<LinearGradient>(), hasLength(1));
+    expect(gradients.whereType<RadialGradient>(), hasLength(2));
 
     List<Rect> buttonRects() => [
       for (final label in ['首页', '曲库', '正在播放'])
@@ -313,21 +320,8 @@ void main() {
             ),
           );
           final overlay = play.style!.overlayColor!;
-          expect(
-            find.descendant(
-              of: transport,
-              matching: find.byWidgetPredicate(
-                (widget) =>
-                    widget is Ink &&
-                    widget.decoration ==
-                        const ShapeDecoration(
-                          gradient: controlGradient,
-                          shape: CircleBorder(),
-                        ),
-              ),
-            ),
-            findsOneWidget,
-          );
+          expect(play.style!.backgroundColor!.resolve({}), accentInk);
+          expect(play.style!.backgroundBuilder, isNull);
           expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
           final queueOverlay = tester
               .widget<IconButton>(
@@ -346,10 +340,10 @@ void main() {
           expect(play.icon, isA<Icon>());
           final seekFinder = find.byType(Slider);
           final seek = tester.widget<Slider>(seekFinder);
-          expect(
-            SliderTheme.of(tester.element(seekFinder)).trackShape,
-            isA<PlaybackTrackShape>(),
-          );
+          final seekTheme = SliderTheme.of(tester.element(seekFinder));
+          expect(seekTheme.trackShape, isA<RoundedRectSliderTrackShape>());
+          expect(seekTheme.activeTrackColor, accentInk);
+          expect(seekTheme.thumbColor, accentInk);
           expect(
             seek.overlayColor!.resolve({WidgetState.hovered}),
             Colors.transparent,

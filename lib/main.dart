@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -152,7 +151,7 @@ class DiPlayer extends StatelessWidget {
         child: child,
       );
     },
-    home: const DecoratedBox(decoration: windowBackdrop, child: Deck()),
+    home: const Deck(),
   );
 }
 
@@ -352,21 +351,14 @@ class _DeckState extends State<Deck>
             return Stack(
               fit: StackFit.expand,
               children: [
+                const DeckBackdrop(key: ValueKey('deck-backdrop')),
                 if (wide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        width: carRailWidth + insets.left,
-                        child: const DecoratedBox(decoration: carRail),
-                      ),
-                      const Expanded(
-                        child: DecoratedBox(
-                          key: ValueKey('car-surface-backdrop'),
-                          decoration: carSurface,
-                        ),
-                      ),
-                    ],
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: carRailWidth + insets.left,
+                    child: const DecoratedBox(decoration: carRail),
                   ),
                 SafeArea(
                   child: LayoutBuilder(
@@ -612,7 +604,7 @@ class _DeckState extends State<Deck>
                   icon: DecoratedBox(
                     decoration: active
                         ? BoxDecoration(
-                            gradient: selectedGradient,
+                            color: selected,
                             border: Border.all(color: surfaceOutline),
                             borderRadius: BorderRadius.circular(14),
                           )
@@ -1012,7 +1004,7 @@ class _DeckState extends State<Deck>
                           ? (context, states, child) => Ink(
                               decoration: item.key == value
                                   ? BoxDecoration(
-                                      gradient: selectedGradient,
+                                      color: selected,
                                       border: Border.all(color: surfaceOutline),
                                       borderRadius: BorderRadius.circular(14),
                                     )
@@ -2173,24 +2165,21 @@ class _DeckState extends State<Deck>
         ),
       ],
     );
-    return CoverTint(
-      art: player.cover(current.id),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(edge(width), 8, edge(width), 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(flex: 9, child: controls),
-            SizedBox(width: (width * .05).clamp(24, 75).toDouble()),
-            Expanded(
-              flex: 11,
-              child: ReliefPanel(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-                child: side,
-              ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(edge(width), 8, edge(width), 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: 9, child: controls),
+          SizedBox(width: (width * .05).clamp(24, 75).toDouble()),
+          Expanded(
+            flex: 11,
+            child: ReliefPanel(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+              child: side,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2526,18 +2515,6 @@ class _DeckState extends State<Deck>
           padding: EdgeInsets.zero,
         ).copyWith(
           overlayColor: _controlOverlay(primary ? Colors.white : ink),
-          backgroundBuilder: primary
-              ? (context, states, child) =>
-                    states.contains(WidgetState.disabled)
-                    ? child!
-                    : Ink(
-                        decoration: const ShapeDecoration(
-                          gradient: controlGradient,
-                          shape: CircleBorder(),
-                        ),
-                        child: child,
-                      )
-              : null,
         ),
     icon: Icon(icon, size: primary ? 24 : 20),
   );
@@ -2801,12 +2778,12 @@ class _ProgressState extends State<Progress> {
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   trackHeight: widget.compact ? 3 : 4,
-                  trackShape: const PlaybackTrackShape(),
+                  trackShape: const RoundedRectSliderTrackShape(),
                   activeTrackColor: accentInk,
                   inactiveTrackColor: line,
                   disabledActiveTrackColor: muted,
                   disabledInactiveTrackColor: surfaceOutline,
-                  thumbColor: cyanInk,
+                  thumbColor: accentInk,
                   overlayShape: const RoundSliderOverlayShape(
                     overlayRadius: 12,
                   ),
@@ -2911,7 +2888,7 @@ class _LyricsViewState extends State<LyricsView> {
             child: DecoratedBox(
               decoration: widget.car && i == active
                   ? BoxDecoration(
-                      gradient: selectedGradient,
+                      color: selected,
                       border: Border.all(color: surfaceOutline),
                       borderRadius: BorderRadius.circular(12),
                     )
@@ -2945,94 +2922,5 @@ class _LyricsViewState extends State<LyricsView> {
         ),
       );
     },
-  );
-}
-
-class CoverTint extends StatefulWidget {
-  const CoverTint({required this.art, required this.child, super.key});
-
-  final Future<Uint8List?> art;
-  final Widget child;
-
-  @override
-  State<CoverTint> createState() => _CoverTintState();
-}
-
-class _CoverTintState extends State<CoverTint> {
-  static const fallback = accent;
-  Color tint = fallback;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(sample(widget.art));
-  }
-
-  @override
-  void didUpdateWidget(CoverTint oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.art != widget.art) unawaited(sample(widget.art));
-  }
-
-  Future<void> sample(Future<Uint8List?> art) async {
-    Color color = fallback;
-    try {
-      final bytes = await art;
-      if (bytes != null && mounted && art == widget.art) {
-        final codec = await ui.instantiateImageCodec(
-          bytes,
-          targetWidth: 12,
-          targetHeight: 12,
-        );
-        try {
-          final image = (await codec.getNextFrame()).image;
-          try {
-            final pixels = (await image.toByteData())!;
-            final totals = [0, 0, 0];
-            var totalWeight = 0;
-            for (var i = 0; i < pixels.lengthInBytes; i += 4) {
-              final r = pixels.getUint8(i);
-              final g = pixels.getUint8(i + 1);
-              final b = pixels.getUint8(i + 2);
-              final peak = math.max<int>(r, math.max<int>(g, b));
-              final low = math.min<int>(r, math.min<int>(g, b));
-              final weight = peak - low + 12;
-              totals[0] += r * weight;
-              totals[1] += g * weight;
-              totals[2] += b * weight;
-              totalWeight += weight;
-            }
-            color = Color.fromARGB(
-              255,
-              (totals[0] / totalWeight).round(),
-              (totals[1] / totalWeight).round(),
-              (totals[2] / totalWeight).round(),
-            );
-          } finally {
-            image.dispose();
-          }
-        } finally {
-          codec.dispose();
-        }
-      }
-    } on Exception {
-      // Use the original fallback tint if the cover is unreadable.
-    }
-    if (mounted && art == widget.art) setState(() => tint = color);
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 220),
-    decoration: BoxDecoration(
-      gradient: RadialGradient(
-        center: const Alignment(.98, .32),
-        radius: .88,
-        colors: [tint.withValues(alpha: .09), tint.withValues(alpha: 0)],
-      ),
-    ),
-    child: widget.child,
   );
 }

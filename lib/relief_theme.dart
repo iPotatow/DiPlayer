@@ -1,120 +1,72 @@
 import 'package:flutter/material.dart';
 
 const paper = Color(0xfff5f1fa);
-const _violetTint = Color(0xffede0fb);
-const _cyanTint = Color(0xffdcf6f8);
-const surfaceGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [_violetTint, paper, _cyanTint],
-  stops: [0, .45, 1],
-);
-const windowBackdrop = BoxDecoration(gradient: surfaceGradient);
-const carSurface = BoxDecoration(gradient: surfaceGradient);
 const carRail = BoxDecoration(
-  gradient: LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [_violetTint, _cyanTint],
-  ),
+  color: Color(0x50f8f5fc),
   border: Border(right: BorderSide(color: surfaceOutline)),
 );
-const selectedGradient = LinearGradient(colors: [_violetTint, _cyanTint]);
 
 const accent = Color(0xff7e3ae4);
-const lakeCyan = Color(0xff3ad3e4);
 const accentInk = Color(0xff652bc4);
 const cyanInk = Color(0xff087481);
-const controlGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [accentInk, cyanInk],
-);
 const surface = Color(0xfffbfbfe);
 const reliefSurface = Color(0xfff0eff8);
 const reliefShadow = Color(0x29495069);
 const ink = Color(0xff1c1e26);
 const muted = Color(0xff555a71);
 const accentOutline = accentInk;
-const selected = _violetTint;
+const selected = Color(0xffede0fb);
 const highlight = Color(0xfff1eafa);
 const line = Color(0xffd9d5e4);
 const surfaceOutline = Color(0xffdfd9e9);
 const carPageGutter = 32.0;
 const carSectionTop = 18.0;
 
-class PlaybackTrackShape extends RoundedRectSliderTrackShape {
-  const PlaybackTrackShape();
+class DeckBackdrop extends StatelessWidget {
+  const DeckBackdrop({super.key});
 
   @override
-  void paint(
-    PaintingContext context,
-    Offset offset, {
-    required RenderBox parentBox,
-    required SliderThemeData sliderTheme,
-    required Animation<double> enableAnimation,
-    required TextDirection textDirection,
-    required Offset thumbCenter,
-    Offset? secondaryOffset,
-    bool isDiscrete = false,
-    bool isEnabled = false,
-    double additionalActiveTrackHeight = 2,
-  }) {
-    if (!isEnabled || secondaryOffset != null) {
-      super.paint(
-        context,
-        offset,
-        parentBox: parentBox,
-        sliderTheme: sliderTheme,
-        enableAnimation: enableAnimation,
-        textDirection: textDirection,
-        thumbCenter: thumbCenter,
-        secondaryOffset: secondaryOffset,
-        isDiscrete: isDiscrete,
-        isEnabled: isEnabled,
-        additionalActiveTrackHeight: additionalActiveTrackHeight,
-      );
-      return;
-    }
-
-    final track = getPreferredRect(
-      parentBox: parentBox,
-      offset: offset,
-      sliderTheme: sliderTheme,
-      isEnabled: isEnabled,
-      isDiscrete: isDiscrete,
-    );
-    if (track.isEmpty) return;
-    final cap = track.height / 2;
-    final canvas = context.canvas;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(track, Radius.circular(cap)),
-      Paint()..color = sliderTheme.inactiveTrackColor!,
-    );
-
-    final ltr = textDirection == TextDirection.ltr;
-    if (ltr
-        ? thumbCenter.dx <= track.left + cap
-        : thumbCenter.dx >= track.right - cap) {
-      return;
-    }
-    final active = Rect.fromLTRB(
-      ltr ? track.left : (thumbCenter.dx - cap).clamp(track.left, track.right),
-      track.top - additionalActiveTrackHeight / 2,
-      ltr ? (thumbCenter.dx + cap).clamp(track.left, track.right) : track.right,
-      track.bottom + additionalActiveTrackHeight / 2,
-    );
-    const gradient = LinearGradient(
-      begin: AlignmentDirectional.centerStart,
-      end: AlignmentDirectional.centerEnd,
-      colors: [accent, lakeCyan],
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(active, Radius.circular(active.height / 2)),
-      Paint()
-        ..shader = gradient.createShader(active, textDirection: textDirection),
-    );
-  }
+  Widget build(BuildContext context) => const Stack(
+    fit: StackFit.expand,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment(-1, -.85),
+            end: Alignment(1, .9),
+            colors: [
+              Color(0xffe8dcfa),
+              Color(0xffeee5fa),
+              Color(0xfff4f2fb),
+              Color(0xffe1f2f4),
+              Color(0xffcfedef),
+            ],
+            stops: [0, .24, .48, .73, 1],
+          ),
+        ),
+      ),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(.9, -.7),
+            radius: 1.14,
+            colors: [Color(0xc2bee9ea), Color(0x53c7eceb), Color(0x00c7eceb)],
+            stops: [0, .42, 1],
+          ),
+        ),
+      ),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-.65, 1.12),
+            radius: 1.25,
+            colors: [Color(0xa7d3b9f5), Color(0x3bddc8f7), Color(0x00ddc8f7)],
+            stops: [0, .45, 1],
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 extension CarInputDecoration on InputDecoration {
