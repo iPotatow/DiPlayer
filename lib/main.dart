@@ -64,7 +64,9 @@ class DiPlayer extends StatelessWidget {
         backButtonIconBuilder: (_) => const Icon(DeckIcons.back),
       ),
       dialogTheme: const DialogThemeData(
-        backgroundColor: surface,
+        backgroundColor: reliefSurface,
+        shadowColor: reliefShadow,
+        elevation: 8,
         surfaceTintColor: Colors.transparent,
         constraints: BoxConstraints(minWidth: 280, maxWidth: 466),
         shape: RoundedRectangleBorder(
@@ -608,10 +610,13 @@ class _DeckState extends State<Deck>
                     ),
                   ),
                   icon: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: active ? selectedGradient : null,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    decoration: active
+                        ? BoxDecoration(
+                            gradient: selectedGradient,
+                            border: Border.all(color: surfaceOutline),
+                            borderRadius: BorderRadius.circular(14),
+                          )
+                        : relief(14),
                     child: SizedBox(
                       width: 62,
                       height: 48,
@@ -637,7 +642,14 @@ class _DeckState extends State<Deck>
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
-            icon: const Icon(DeckIcons.usb, size: carNavIconSize),
+            icon: DecoratedBox(
+              decoration: relief(14),
+              child: const SizedBox(
+                width: 62,
+                height: 48,
+                child: Icon(DeckIcons.usb, size: carNavIconSize),
+              ),
+            ),
           ),
         ],
       ),
@@ -864,16 +876,7 @@ class _DeckState extends State<Deck>
                   key: const ValueKey('car-playing-cover'),
                   dimension: coverSize,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ink.withValues(alpha: .20),
-                          blurRadius: 32,
-                          offset: const Offset(0, 16),
-                        ),
-                      ],
-                    ),
+                    decoration: relief(22, color: highlight),
                     child: cover(current, radius: 22),
                   ),
                 ),
@@ -887,42 +890,71 @@ class _DeckState extends State<Deck>
 
   Widget carPlaybackBar(Track track) => Padding(
     padding: const EdgeInsets.fromLTRB(carPageGutter, 0, carPageGutter, 14),
-    child: Material(
-      type: MaterialType.transparency,
-      child: Column(
-        key: const ValueKey('car-playback-controls'),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Progress(player, key: ValueKey(track.id), car: true),
-          Row(
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SizedBox(
-                    key: const ValueKey('car-playback-track'),
-                    width: 280,
-                    height: 52,
-                    child: playbackDetails(
-                      track,
-                      coverSize: 44,
-                      titleSize: 17,
-                      horizontalPadding: 0,
+    child: LayoutBuilder(
+      builder: (context, bounds) {
+        final transportWidth = (bounds.maxWidth * .43).clamp(264.0, 490.0);
+        return Column(
+          key: const ValueKey('car-playback-controls'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Progress(player, key: ValueKey(track.id), car: true),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      key: const ValueKey('car-playback-track'),
+                      width: 236,
+                      height: 62,
+                      child: ReliefPanel(
+                        child: playbackDetails(
+                          track,
+                          coverSize: 46,
+                          titleSize: 17,
+                          horizontalPadding: 8,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox.square(dimension: 48, child: playbackModeButton()),
-              const SizedBox(width: 6),
-              transport(gap: 6),
-              const SizedBox(width: 6),
-              SizedBox.square(dimension: 48, child: queueButton()),
-            ],
-          ),
-        ],
-      ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: transportWidth.toDouble(),
+                  height: 78,
+                  child: ReliefPanel(
+                    key: const ValueKey('car-playback-transport'),
+                    radius: 39,
+                    child: transport(size: 64, car: true),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      SizedBox.square(
+                        dimension: 56,
+                        child: ReliefPanel(
+                          radius: 18,
+                          child: playbackModeButton(),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      SizedBox.square(
+                        dimension: 56,
+                        child: ReliefPanel(radius: 18, child: queueButton()),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     ),
   );
 
@@ -934,6 +966,7 @@ class _DeckState extends State<Deck>
     required T value,
     required ValueChanged<T> onSelected,
     required double width,
+    bool car = false,
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(
@@ -942,35 +975,64 @@ class _DeckState extends State<Deck>
         for (final item in items.entries)
           Semantics(
             selected: item.key == value,
-            child: TextButton(
-              onPressed: () => onSelected(item.key),
-              style:
-                  TextButton.styleFrom(
-                    foregroundColor: item.key == value ? accentInk : ink,
-                    minimumSize: const Size(0, 48),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: (width * .021).clamp(13, 34).toDouble(),
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(end: car ? 10 : 0),
+              child: TextButton(
+                onPressed: () => onSelected(item.key),
+                style:
+                    TextButton.styleFrom(
+                      foregroundColor: item.key == value ? accentInk : ink,
+                      minimumSize: const Size(0, 48),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: (width * .021).clamp(13, 34).toDouble(),
+                      ),
+                      textStyle: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(
+                            fontSize: (width * .018).clamp(15, 21).toDouble(),
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ).copyWith(
+                      overlayColor: _controlOverlay(
+                        item.key == value ? accentInk : ink,
+                      ),
+                      shape: car
+                          ? WidgetStatePropertyAll(
+                              RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            )
+                          : null,
+                      backgroundBuilder: car
+                          ? (context, states, child) => Ink(
+                              decoration: item.key == value
+                                  ? BoxDecoration(
+                                      gradient: selectedGradient,
+                                      border: Border.all(color: surfaceOutline),
+                                      borderRadius: BorderRadius.circular(14),
+                                    )
+                                  : relief(14),
+                              child: child,
+                            )
+                          : null,
                     ),
-                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontSize: (width * .018).clamp(15, 21).toDouble(),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ).copyWith(
-                    overlayColor: _controlOverlay(item.key == value ? accentInk : ink),
-                  ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      width: 3,
-                      color: item.key == value ? accent : Colors.transparent,
-                    ),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Text(item.value),
-                ),
+                child: car
+                    ? Text(item.value)
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              width: 3,
+                              color: item.key == value
+                                  ? accent
+                                  : Colors.transparent,
+                            ),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Text(item.value),
+                        ),
+                      ),
               ),
             ),
           ),
@@ -1307,6 +1369,7 @@ class _DeckState extends State<Deck>
                 items: {for (final tab in LibraryTab.values) tab: tab.label},
                 value: libraryTab,
                 width: math.min(width, 1160),
+                car: true,
                 onSelected: (tab) => navigate(Page.library, tab: tab),
               ),
             ),
@@ -1332,7 +1395,7 @@ class _DeckState extends State<Deck>
                           onPressed: () => setState(librarySearch.clear),
                         ),
                   filled: true,
-                  fillColor: paper,
+                  fillColor: line.withValues(alpha: .55),
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   border: OutlineInputBorder(
@@ -2225,8 +2288,7 @@ class _DeckState extends State<Deck>
     return SizedBox(
       width: width,
       child: ReliefPanel(
-        radius: openLyrics ? 22 : 0,
-        raised: openLyrics,
+        radius: 22,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Column(
           children: [
@@ -2406,33 +2468,40 @@ class _DeckState extends State<Deck>
     icon: const Icon(DeckIcons.queue, size: 22),
   );
 
-  Widget transport({double gap = 12, double size = 52, double sideSize = 48}) =>
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          transportButton(
-            DeckIcons.prev,
-            '上一首',
-            player.available ? () => player.step(-1) : null,
-            size: sideSize,
-          ),
-          SizedBox(width: gap),
-          transportButton(
-            player.playing ? DeckIcons.pause : DeckIcons.play,
-            player.playing ? '暂停' : '播放',
-            player.available ? player.toggle : null,
-            size: size,
-            primary: true,
-          ),
-          SizedBox(width: gap),
-          transportButton(
-            DeckIcons.next,
-            '下一首',
-            player.available ? () => player.step(1) : null,
-            size: sideSize,
-          ),
-        ],
-      );
+  Widget transport({
+    double gap = 12,
+    double size = 52,
+    double sideSize = 48,
+    bool car = false,
+  }) => Row(
+    mainAxisSize: car ? MainAxisSize.max : MainAxisSize.min,
+    mainAxisAlignment: car
+        ? MainAxisAlignment.spaceEvenly
+        : MainAxisAlignment.start,
+    children: [
+      transportButton(
+        DeckIcons.prev,
+        '上一首',
+        player.available ? () => player.step(-1) : null,
+        size: sideSize,
+      ),
+      if (!car) SizedBox(width: gap),
+      transportButton(
+        player.playing ? DeckIcons.pause : DeckIcons.play,
+        player.playing ? '暂停' : '播放',
+        player.available ? player.toggle : null,
+        size: size,
+        primary: true,
+      ),
+      if (!car) SizedBox(width: gap),
+      transportButton(
+        DeckIcons.next,
+        '下一首',
+        player.available ? () => player.step(1) : null,
+        size: sideSize,
+      ),
+    ],
+  );
 
   Widget transportButton(
     IconData icon,
@@ -2836,7 +2905,13 @@ class _LyricsViewState extends State<LyricsView> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
             child: DecoratedBox(
-              decoration: BoxDecoration(border: null),
+              decoration: widget.car && i == active
+                  ? BoxDecoration(
+                      gradient: selectedGradient,
+                      border: Border.all(color: surfaceOutline),
+                      borderRadius: BorderRadius.circular(12),
+                    )
+                  : const BoxDecoration(),
               child: Container(
                 alignment: Alignment.centerLeft,
                 padding: EdgeInsets.only(left: widget.car ? 14 : 0),

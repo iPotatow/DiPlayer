@@ -31,6 +31,8 @@ const controlGradient = LinearGradient(
   colors: [accentInk, cyanInk],
 );
 const surface = Color(0xfffbfbfe);
+const reliefSurface = Color(0xfff0eff8);
+const reliefShadow = Color(0x29495069);
 const ink = Color(0xff1c1e26);
 const muted = Color(0xff555a71);
 const accentOutline = accentInk;
@@ -173,30 +175,20 @@ class DeckPage extends StatelessWidget {
   );
 }
 
-BoxDecoration relief(
-  double radius, {
-  Color color = surface,
-  bool pressed = false,
-}) => BoxDecoration(
-  color: color,
-  borderRadius: BorderRadius.circular(radius),
-  border: Border.all(
-    color: pressed
-        ? line
-        : color == accent
-        ? accent
-        : surfaceOutline,
-  ),
-  boxShadow: pressed
-      ? const []
-      : const [
-          BoxShadow(
-            color: Color(0x14505c80),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-);
+BoxDecoration relief(double radius, {Color color = reliefSurface}) =>
+    BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: const Color(0x99ffffff)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x99ffffff),
+          blurRadius: 5,
+          offset: Offset(-2, -2),
+        ),
+        BoxShadow(color: reliefShadow, blurRadius: 6, offset: Offset(2, 4)),
+      ],
+    );
 
 class ReliefPanel extends StatelessWidget {
   const ReliefPanel({
