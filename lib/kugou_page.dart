@@ -61,9 +61,12 @@ class _KugouFrame extends StatelessWidget {
     );
     if (embedded) return content;
     return Scaffold(
-      body: DecoratedBox(
-        decoration: windowBackdrop,
-        child: SafeArea(child: DeckPage(child: content)),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DeckBackdrop(),
+          SafeArea(child: DeckPage(child: content)),
+        ],
       ),
     );
   }
