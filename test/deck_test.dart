@@ -307,6 +307,21 @@ void main() {
             ),
           );
           final overlay = play.style!.overlayColor!;
+          expect(
+            find.descendant(
+              of: transport,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Ink &&
+                    widget.decoration ==
+                        const ShapeDecoration(
+                          gradient: controlGradient,
+                          shape: CircleBorder(),
+                        ),
+              ),
+            ),
+            findsOneWidget,
+          );
           expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
           final queueOverlay = tester
               .widget<IconButton>(
@@ -323,7 +338,12 @@ void main() {
             isNot(Colors.transparent),
           );
           expect(play.icon, isA<Icon>());
-          final seek = tester.widget<Slider>(find.byType(Slider));
+          final seekFinder = find.byType(Slider);
+          final seek = tester.widget<Slider>(seekFinder);
+          expect(
+            SliderTheme.of(tester.element(seekFinder)).trackShape,
+            isA<PlaybackTrackShape>(),
+          );
           expect(
             seek.overlayColor!.resolve({WidgetState.hovered}),
             Colors.transparent,
