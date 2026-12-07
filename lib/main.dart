@@ -134,7 +134,7 @@ class DiPlayer extends StatelessWidget {
           inset > 0 && (inset - expected * scale).abs() <= 4 * scale;
       final top = cropped && stale(media.viewPadding.top, 84);
       final bottom = cropped && stale(media.viewPadding.bottom, 96);
-      if (!top && !bottom) return child!;
+      if (!top && !bottom) return child;
       return MediaQuery(
         data: media.copyWith(
           padding: media.padding.copyWith(
@@ -146,7 +146,7 @@ class DiPlayer extends StatelessWidget {
             bottom: bottom ? 0 : null,
           ),
         ),
-        child: child!,
+        child: child,
       );
     },
     home: const DecoratedBox(decoration: windowBackdrop, child: Deck()),
@@ -2836,15 +2836,7 @@ class _LyricsViewState extends State<LyricsView> {
                       ? Duration.zero
                       : const Duration(milliseconds: 150),
                   style: TextStyle(
-                    color: i == active
-                        ? (widget.car ? ink : accentInk)
-                        : widget.car
-                        ? muted.withValues(
-                            alpha: (1.0 - (i - active).abs() * .17)
-                                .clamp(.20, .85)
-                                .toDouble(),
-                          )
-                        : muted,
+                    color: i == active ? (widget.car ? ink : accentInk) : muted,
                     fontFamily: Theme.of(
                       context,
                     ).textTheme.bodyLarge?.fontFamily,
