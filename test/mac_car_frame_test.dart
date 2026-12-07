@@ -11,10 +11,13 @@ void main() {
     addTearDown(tester.view.reset);
     const content = ValueKey('content');
     var presses = 0;
+    Size? logicalSize;
     await tester.pumpWidget(
       MaterialApp(
         home: MacCarFrame(
-          child: Material(
+          child: Builder(builder: (context) {
+            logicalSize = MediaQuery.sizeOf(context);
+            return Material(
             key: content,
             child: Center(
               child: TextButton(
@@ -22,7 +25,8 @@ void main() {
                 child: const Text('播放'),
               ),
             ),
-          ),
+          );
+          }),
         ),
       ),
     );
@@ -30,11 +34,13 @@ void main() {
       tester.getRect(find.byKey(content)),
       const Rect.fromLTWH(0, 84, 1920, 900),
     );
+    expect(logicalSize, const Size(1280, 600));
     expect(find.byType(TextButton), findsOneWidget);
     await tester.tap(find.text('播放'));
     expect(presses, 1);
     tester.view.physicalSize = const Size(1280, 720);
     await tester.pump();
+    expect(logicalSize, const Size(1280, 600));
     expect(
       tester.getRect(find.byKey(content)),
       const Rect.fromLTWH(0, 56, 1280, 600),
