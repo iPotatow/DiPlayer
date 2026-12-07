@@ -51,6 +51,7 @@ class DiPlayer extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: accent, surface: paper)
           .copyWith(
             primary: accentInk,
+            secondary: cyanInk,
             onSurface: ink,
             surfaceContainerHighest: selected,
           ),
@@ -355,14 +356,7 @@ class _DeckState extends State<Deck>
                     children: [
                       SizedBox(
                         width: carRailWidth + insets.left,
-                        child: const DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: paper,
-                            border: Border(
-                              right: BorderSide(color: surfaceOutline),
-                            ),
-                          ),
-                        ),
+                        child: const DecoratedBox(decoration: carRail),
                       ),
                       const Expanded(
                         child: DecoratedBox(
@@ -615,7 +609,7 @@ class _DeckState extends State<Deck>
                   ),
                   icon: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: active ? selected : null,
+                      gradient: active ? selectedGradient : null,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: SizedBox(
@@ -2449,14 +2443,29 @@ class _DeckState extends State<Deck>
   }) => IconButton(
     tooltip: label,
     onPressed: activate,
-    style: IconButton.styleFrom(
-      fixedSize: Size.square(size),
-      foregroundColor: primary ? Colors.white : ink,
-      disabledForegroundColor: muted,
-      backgroundColor: primary ? accentInk : null,
-      disabledBackgroundColor: primary ? selected : null,
-      padding: EdgeInsets.zero,
-    ).copyWith(overlayColor: _controlOverlay(primary ? Colors.white : ink)),
+    style:
+        IconButton.styleFrom(
+          fixedSize: Size.square(size),
+          foregroundColor: primary ? Colors.white : ink,
+          disabledForegroundColor: muted,
+          backgroundColor: primary ? accentInk : null,
+          disabledBackgroundColor: primary ? selected : null,
+          padding: EdgeInsets.zero,
+        ).copyWith(
+          overlayColor: _controlOverlay(primary ? Colors.white : ink),
+          backgroundBuilder: primary
+              ? (context, states, child) =>
+                    states.contains(WidgetState.disabled)
+                    ? child!
+                    : Ink(
+                        decoration: const ShapeDecoration(
+                          gradient: controlGradient,
+                          shape: CircleBorder(),
+                        ),
+                        child: child,
+                      )
+              : null,
+        ),
     icon: Icon(icon, size: primary ? 24 : 20),
   );
 
@@ -2719,12 +2728,12 @@ class _ProgressState extends State<Progress> {
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   trackHeight: widget.compact ? 3 : 4,
-                  trackShape: const RoundedRectSliderTrackShape(),
+                  trackShape: const PlaybackTrackShape(),
                   activeTrackColor: accentInk,
                   inactiveTrackColor: line,
                   disabledActiveTrackColor: muted,
                   disabledInactiveTrackColor: surfaceOutline,
-                  thumbColor: accentInk,
+                  thumbColor: cyanInk,
                   overlayShape: const RoundSliderOverlayShape(
                     overlayRadius: 12,
                   ),
@@ -2871,7 +2880,7 @@ class CoverTint extends StatefulWidget {
 }
 
 class _CoverTintState extends State<CoverTint> {
-  static const fallback = Color(0xffc8c4f2);
+  static const fallback = accent;
   Color tint = fallback;
 
   @override
@@ -2942,7 +2951,7 @@ class _CoverTintState extends State<CoverTint> {
       gradient: RadialGradient(
         center: const Alignment(.98, .32),
         radius: .88,
-        colors: [tint.withValues(alpha: .19), tint.withValues(alpha: 0)],
+        colors: [tint.withValues(alpha: .09), tint.withValues(alpha: 0)],
       ),
     ),
     child: widget.child,
