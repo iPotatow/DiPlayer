@@ -196,20 +196,16 @@ class ReliefPanel extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.radius = 20,
     this.raised = true,
-    this.flat = false,
     super.key,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
   final bool raised;
-  final bool flat;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: flat
-        ? const BoxDecoration()
-        : raised
+    decoration: raised
         ? relief(radius)
         : BoxDecoration(
             color: surface,

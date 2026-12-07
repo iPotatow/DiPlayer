@@ -307,7 +307,7 @@ class _KugouPageState extends State<KugouPage> {
         padding: const EdgeInsets.all(12),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 510),
-          child: Padding(
+          child: ReliefPanel(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,

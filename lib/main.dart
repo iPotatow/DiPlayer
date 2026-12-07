@@ -708,102 +708,108 @@ class _DeckState extends State<Deck>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      heading('继续播放', size: 28),
-                      const SizedBox(height: 18),
-                      if (current == null)
-                        const DeckStatus(message: '从曲库选择一首歌')
-                      else ...[
-                        Row(
-                          children: [
-                            Flexible(
-                              child: SizedBox.square(
-                                dimension: artSize,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(18),
-                                  onTap: () => navigate(Page.playing),
-                                  child: cover(current, radius: 18),
+                  child: ReliefPanel(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        heading('继续播放', size: 28),
+                        const SizedBox(height: 18),
+                        if (current == null)
+                          const DeckStatus(message: '从曲库选择一首歌')
+                        else ...[
+                          Row(
+                            children: [
+                              Flexible(
+                                child: SizedBox.square(
+                                  dimension: artSize,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(18),
+                                    onTap: () => navigate(Page.playing),
+                                    child: cover(current, radius: 18),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 22),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  heading(current.title, size: 30),
-                                  if (current.artist.isNotEmpty)
-                                    Text(
-                                      current.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: muted,
-                                        fontSize: 19,
+                              const SizedBox(width: 22),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    heading(current.title, size: 30),
+                                    if (current.artist.isNotEmpty)
+                                      Text(
+                                        current.artist,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: muted,
+                                          fontSize: 19,
+                                        ),
                                       ),
+                                    TextButton.icon(
+                                      onPressed: () => navigate(Page.playing),
+                                      iconAlignment: IconAlignment.end,
+                                      icon: const Icon(
+                                        DeckIcons.chevron,
+                                        size: 16,
+                                      ),
+                                      label: const Text('查看歌词'),
                                     ),
-                                  TextButton.icon(
-                                    onPressed: () => navigate(Page.playing),
-                                    iconAlignment: IconAlignment.end,
-                                    icon: const Icon(
-                                      DeckIcons.chevron,
-                                      size: 16,
-                                    ),
-                                    label: const Text('查看歌词'),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: ReliefPanel(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: heading('我的歌单', size: 28)),
+                            TextButton.icon(
+                              onPressed: () => navigate(
+                                Page.library,
+                                tab: LibraryTab.playlists,
+                              ),
+                              iconAlignment: IconAlignment.end,
+                              icon: const Icon(DeckIcons.chevron, size: 17),
+                              label: const Text('查看全部'),
                             ),
                           ],
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 42),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: heading('我的歌单', size: 28)),
-                          TextButton.icon(
-                            onPressed: () => navigate(
-                              Page.library,
-                              tab: LibraryTab.playlists,
+                        for (final playlist in player.libraryPlaylists.take(
+                          3,
+                        )) ...[
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: libraryGroupIcon(DeckIcons.playlist),
+                            title: heading(playlist.name, size: 22),
+                            subtitle: Text(
+                              '${playlist.ids.length} 首歌曲',
+                              style: const TextStyle(color: muted),
                             ),
-                            iconAlignment: IconAlignment.end,
-                            icon: const Icon(DeckIcons.chevron, size: 17),
-                            label: const Text('查看全部'),
+                            trailing: const Icon(DeckIcons.chevron),
+                            onTap: () => openPlaylistGroup(playlist.id),
                           ),
+                          const Divider(height: 1),
                         ],
-                      ),
-                      for (final playlist in player.libraryPlaylists.take(
-                        3,
-                      )) ...[
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: libraryGroupIcon(DeckIcons.playlist),
-                          title: heading(playlist.name, size: 22),
-                          subtitle: Text(
-                            '${playlist.ids.length} 首歌曲',
-                            style: const TextStyle(color: muted),
-                          ),
-                          trailing: const Icon(DeckIcons.chevron),
-                          onTap: () => openPlaylistGroup(playlist.id),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: homeShortcuts(),
                         ),
-                        const Divider(height: 1),
                       ],
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: homeShortcuts(),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -1511,7 +1517,6 @@ class _DeckState extends State<Deck>
           if (player.loading || player.error != null) scanStatus(),
           Expanded(
             child: ReliefPanel(
-              flat: panelWidth != null,
               radius: 18,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: selection == null
@@ -1994,7 +1999,6 @@ class _DeckState extends State<Deck>
             scanStatus(),
           Expanded(
             child: ReliefPanel(
-              flat: panelWidth != null,
               padding: EdgeInsets.symmetric(
                 horizontal: 12,
                 vertical: panelWidth == null ? 0 : 4,
