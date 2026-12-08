@@ -7,6 +7,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:lpinyin/lpinyin.dart';
 
+bool matchesMusicName(String name, String query) {
+  final label = name.toLowerCase();
+  final pinyin = _pinyinTerms(label);
+  final terms = query.trim().toLowerCase().split(RegExp(r'\s+'));
+  return terms.every(
+    (term) =>
+        label.contains(term) ||
+        (_romanizedTerm.hasMatch(term) && pinyin.contains(term)),
+  );
+}
+
 class Track {
   Track(Map<String, dynamic> data)
     : id = data['id'] as String,
@@ -29,21 +40,7 @@ class Track {
     fileName,
     folder,
   ].join(' ').toLowerCase();
-  late final _pinyin = _hanRuns
-      .allMatches(_searchText)
-      .expand((match) {
-        const separator = '\u0001';
-        try {
-          final syllables = PinyinHelper.getPinyin(
-            match.group(0)!,
-            separator: separator,
-          ).split(separator).where((part) => part.isNotEmpty).toList();
-          return [syllables.join(), syllables.map((part) => part[0]).join()];
-        } on PinyinException {
-          return const <String>[];
-        }
-      })
-      .join(' ');
+  late final _pinyin = _pinyinTerms(_searchText);
 
   bool matchesSearch(String term) =>
       _searchText.contains(term) ||
@@ -53,6 +50,22 @@ class Track {
 final _naturalPart = RegExp(r'\d+|\D+');
 final _hanRuns = RegExp(r'[\u3400-\u9fff]+');
 final _romanizedTerm = RegExp(r'^[a-z]+$');
+
+String _pinyinTerms(String text) => _hanRuns
+    .allMatches(text)
+    .expand((match) {
+      const separator = '\u0001';
+      try {
+        final syllables = PinyinHelper.getPinyin(
+          match.group(0)!,
+          separator: separator,
+        ).split(separator).where((part) => part.isNotEmpty).toList();
+        return [syllables.join(), syllables.map((part) => part[0]).join()];
+      } on PinyinException {
+        return const <String>[];
+      }
+    })
+    .join(' ');
 
 int naturalCompare(String a, String b) {
   final left = _naturalPart.allMatches(a.toLowerCase()).iterator;

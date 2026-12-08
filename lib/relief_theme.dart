@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'deck_icons.dart';
+
 const paper = Color(0xfff5f1fa);
 const carRail = BoxDecoration(
   color: Color(0x50f8f5fc),
@@ -189,7 +191,7 @@ Widget deckSectionHeading(String label, IconData icon) => Row(
   children: [
     Icon(icon, color: accentOutline, size: 24),
     const SizedBox(width: 10),
-    Flexible(child: heading(label, size: 29)),
+    Flexible(child: heading(label, size: deckTitleSize)),
   ],
 );
 
@@ -226,5 +228,122 @@ class DeckStatus extends StatelessWidget {
         if (action case final button?) ...[const SizedBox(height: 8), button],
       ],
     ),
+  );
+}
+
+// Keep the shell fixed and use the same hierarchy in local and cloud pages.
+const deckTitleSize = 29.0;
+const deckSectionSize = 23.0;
+const deckRowHeight = 64.0;
+const deckActionSize = 48.0;
+const deckActionStyle = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
+const deckMetaStyle = TextStyle(color: muted, fontSize: 15);
+
+Widget deckRowTitle(String label) => Text(
+  label,
+  maxLines: 1,
+  overflow: TextOverflow.ellipsis,
+  style: const TextStyle(color: ink, fontSize: 19, fontWeight: FontWeight.w600),
+);
+
+Widget deckRowMeta(String label, {int maxLines = 1}) => Text(
+  label,
+  maxLines: maxLines,
+  overflow: TextOverflow.ellipsis,
+  style: deckMetaStyle,
+);
+
+class DeckCollectionHeader extends StatelessWidget {
+  const DeckCollectionHeader({
+    required this.title,
+    required this.icon,
+    required this.onBack,
+    this.source,
+    this.primary,
+    this.secondary,
+    super.key,
+  });
+
+  final String title;
+  final IconData icon;
+  final VoidCallback? onBack;
+  final String? source;
+  final Widget? primary, secondary;
+
+  @override
+  Widget build(BuildContext context) {
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        deckSectionHeading(title, icon),
+        if (source != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 34),
+            child: deckRowMeta(source!),
+          ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.end,
+      children: [
+        if (secondary != null) secondary!,
+        if (primary != null) primary!,
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final stackActions =
+            MediaQuery.textScalerOf(context).scale(16) > 24 ||
+            bounds.maxWidth < 390;
+        final back = IconButton(
+          tooltip: '返回',
+          onPressed: onBack,
+          icon: const Icon(DeckIcons.back),
+        );
+        if (stackActions) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  back,
+                  const SizedBox(width: 8),
+                  Expanded(child: titleBlock),
+                ],
+              ),
+              actions,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            back,
+            const SizedBox(width: 8),
+            Expanded(child: titleBlock),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: bounds.maxWidth * .57),
+              child: actions,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class DeckListPanel extends StatelessWidget {
+  const DeckListPanel({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ReliefPanel(
+    radius: 18,
+    raised: false,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: child,
   );
 }
