@@ -388,7 +388,7 @@ class _DeckState extends State<Deck>
                 SafeArea(
                   child: LayoutBuilder(
                     builder: (context, bounds) {
-                      if (wide) return wideDeck(current, bounds.maxWidth);
+                      if (wide) return wideDeck(current, bounds);
                       final width = bounds.maxWidth <= 700
                           ? math.min(480.0, bounds.maxWidth)
                           : (bounds.maxWidth * .54).clamp(450, 780).toDouble();
@@ -490,16 +490,14 @@ class _DeckState extends State<Deck>
     );
   }
 
-  Widget wideDeck(Track? current, double width) {
-    final panelWidth = width - carRailWidth;
+  Widget wideDeck(Track? current, BoxConstraints bounds) {
+    final panelWidth = bounds.maxWidth - carRailWidth;
     final queueWidth = panelWidth * .40;
-    // Keep available results tappable in a short viewport while the IME is up.
-    final searching =
+    // Some car head units resize the Flutter surface without sending an IME inset.
+    final compactLibrary =
         page == Page.library &&
         !showingKugou &&
-        (MediaQuery.viewInsetsOf(context).bottom > 0 ||
-            (librarySearchFocus.hasFocus &&
-                MediaQuery.sizeOf(context).height < 440));
+        (MediaQuery.viewInsetsOf(context).bottom > 0 || bounds.maxHeight < 440);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -531,8 +529,15 @@ class _DeckState extends State<Deck>
                                         Page.home => wideHome(current),
                                         Page.library => DeckPage(
                                           maxWidth: panelWidth,
+                                          padding: EdgeInsets.fromLTRB(
+                                            carPageGutter,
+                                            compactLibrary ? 4 : carSectionTop,
+                                            carPageGutter,
+                                            compactLibrary ? 4 : 20,
+                                          ),
                                           child: library(
                                             panelWidth: panelWidth,
+                                            compactHeader: compactLibrary,
                                           ),
                                         ),
                                         Page.playing => widePlaying(current),
@@ -567,7 +572,7 @@ class _DeckState extends State<Deck>
                             ],
                           ),
                         ),
-                        if (current != null && !searching)
+                        if (current != null && !compactLibrary)
                           carPlaybackBar(current),
                       ],
                     ),
@@ -1406,16 +1411,15 @@ class _DeckState extends State<Deck>
     ),
   );
 
-  Widget wideLibraryHeader(double width, {bool showSource = true}) {
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+  Widget wideLibraryHeader(double width, {required bool compact}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!typing)
+        if (!compact) ...[
           Row(
             children: [
               Expanded(child: deckSectionHeading('曲库', DeckIcons.library)),
-              if (showSource && player.source.isNotEmpty) ...[
+              if (player.source.isNotEmpty) ...[
                 const Icon(DeckIcons.usb, color: muted, size: 20),
                 const SizedBox(width: 8),
                 ConstrainedBox(
@@ -1432,8 +1436,10 @@ class _DeckState extends State<Deck>
               ],
             ],
           ),
-        const SizedBox(height: 10),
+          const SizedBox(height: 10),
+        ],
         Row(
+          key: const ValueKey('wide-library-search'),
           children: [
             Expanded(
               child: SingleChildScrollView(
@@ -1489,12 +1495,12 @@ class _DeckState extends State<Deck>
             ],
           ],
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: compact ? 4 : 10),
       ],
     );
   }
 
-  Widget playlistsPage(double? panelWidth) {
+  Widget playlistsPage(double? panelWidth, {required bool compactHeader}) {
     final selection = selectedGroup;
     final playlists = player.libraryPlaylists.toList();
     final playlist = playlists
@@ -1522,7 +1528,7 @@ class _DeckState extends State<Deck>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (panelWidth != null && selection == null)
-            wideLibraryHeader(width)
+            wideLibraryHeader(width, compact: compactHeader)
           else if (panelWidth == null && selection == null)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -1958,8 +1964,10 @@ class _DeckState extends State<Deck>
     ],
   );
 
-  Widget library({double? panelWidth}) {
-    if (libraryTab == LibraryTab.playlists) return playlistsPage(panelWidth);
+  Widget library({double? panelWidth, bool compactHeader = false}) {
+    if (libraryTab == LibraryTab.playlists) {
+      return playlistsPage(panelWidth, compactHeader: compactHeader);
+    }
     if (panelWidth != null && page == Page.home) {
       if (player.loading && player.tracks.isEmpty) return scanningLibrary();
       if (player.tracks.isEmpty) return emptyLibrary();
@@ -2005,7 +2013,7 @@ class _DeckState extends State<Deck>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (panelWidth != null && groupName == null)
-            wideLibraryHeader(width)
+            wideLibraryHeader(width, compact: compactHeader)
           else if (panelWidth == null && groupName == null && compact)
             Row(
               children: [
@@ -2105,7 +2113,7 @@ class _DeckState extends State<Deck>
               ],
             ),
           ],
-          SizedBox(height: compact ? 5 : 13),
+          SizedBox(height: compactHeader || compact ? 5 : 13),
           if (player.tracks.isNotEmpty &&
               (player.loading || player.error != null))
             scanStatus(),
