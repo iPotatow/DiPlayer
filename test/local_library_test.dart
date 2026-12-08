@@ -142,7 +142,18 @@ void main() {
     await host.library();
     await tester.tap(find.byTooltip('曲库'));
     await tester.pump();
-    await tester.tap(find.text('全部歌曲'));
+    final playlistsTab = find.widgetWithText(TextButton, '歌单');
+    final artistsTab = find.widgetWithText(TextButton, '歌手');
+    final songsTab = find.widgetWithText(TextButton, '全部歌曲');
+    expect(
+      tester.getCenter(playlistsTab).dx,
+      lessThan(tester.getCenter(artistsTab).dx),
+    );
+    expect(
+      tester.getCenter(artistsTab).dx,
+      lessThan(tester.getCenter(songsTab).dx),
+    );
+    await tester.tap(songsTab);
     await tester.pumpAndSettle();
 
     final fields = find.byType(TextField);
