@@ -258,6 +258,7 @@ class DeckCollectionHeader extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.onBack,
+    this.backLabel = '返回',
     this.source,
     this.primary,
     this.secondary,
@@ -267,6 +268,7 @@ class DeckCollectionHeader extends StatelessWidget {
   final String title;
   final IconData icon;
   final VoidCallback? onBack;
+  final String backLabel;
   final String? source;
   final Widget? primary, secondary;
 
@@ -300,7 +302,7 @@ class DeckCollectionHeader extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(16) > 24 ||
             bounds.maxWidth < 390;
         final back = IconButton(
-          tooltip: '返回',
+          tooltip: backLabel,
           onPressed: onBack,
           icon: const Icon(DeckIcons.back),
         );

@@ -1539,6 +1539,7 @@ class _DeckState extends State<Deck>
               icon: DeckIcons.playlist,
               source: '本地 · ${songs.length} 首歌曲',
               onBack: back,
+              backLabel: '返回歌单',
               primary: FilledButton.icon(
                 onPressed: songs.isNotEmpty && player.available
                     ? () =>

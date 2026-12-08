@@ -39,11 +39,11 @@ void main() {
         ),
         (_) {},
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
     }
 
     await tester.pumpWidget(const DiPlayer());
-    await tester.pumpAndSettle();
+    await tester.pump();
     await emit('library', {
       'label': 'U 盘',
       'tracks': [
@@ -74,9 +74,11 @@ void main() {
       ),
     );
     await tester.tap(find.byTooltip('曲库'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.text('我的酷狗歌单'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('扫码登录'), findsOneWidget);
     expect(tester.getRect(pause), before);
     await tester.tap(pause);
@@ -212,7 +214,7 @@ void main() {
     expect(find.text('测试曲目'), findsOneWidget);
     expect(find.text('测试歌手'), findsOneWidget);
     expect(api.openedId, '2');
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(app(key: const ValueKey(2)));
