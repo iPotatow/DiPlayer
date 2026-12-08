@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 
 import 'deck_icons.dart';
 
-const paper = Color(0xfff5f1fa);
+const paper = Color(0xffebf1f9);
 const carRail = BoxDecoration(
-  color: Color(0x50f8f5fc),
+  color: paper,
   border: Border(right: BorderSide(color: surfaceOutline)),
 );
 
 const accent = Color(0xff7e3ae4);
 const accentInk = Color(0xff652bc4);
+const playbackBlue = Color(0xff33608d);
+const playbackBlueSurface = Color(0xffc8e0f4);
 const cyanInk = Color(0xff087481);
 const surface = Color(0xfffbfbfe);
 const reliefSurface = Color(0xfff0eff8);
@@ -28,47 +30,7 @@ class DeckBackdrop extends StatelessWidget {
   const DeckBackdrop({super.key});
 
   @override
-  Widget build(BuildContext context) => const Stack(
-    fit: StackFit.expand,
-    children: [
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment(-1, -.85),
-            end: Alignment(1, .9),
-            colors: [
-              Color(0xffe8dcfa),
-              Color(0xffeee5fa),
-              Color(0xfff4f2fb),
-              Color(0xffe1f2f4),
-              Color(0xffcfedef),
-            ],
-            stops: [0, .24, .48, .73, 1],
-          ),
-        ),
-      ),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(.9, -.7),
-            radius: 1.14,
-            colors: [Color(0xc2bee9ea), Color(0x53c7eceb), Color(0x00c7eceb)],
-            stops: [0, .42, 1],
-          ),
-        ),
-      ),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(-.65, 1.12),
-            radius: 1.25,
-            colors: [Color(0xa7d3b9f5), Color(0x3bddc8f7), Color(0x00ddc8f7)],
-            stops: [0, .45, 1],
-          ),
-        ),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) => const ColoredBox(color: paper);
 }
 
 extension CarInputDecoration on InputDecoration {
@@ -143,6 +105,28 @@ BoxDecoration relief(double radius, {Color color = reliefSurface}) =>
         BoxShadow(color: reliefShadow, blurRadius: 6, offset: Offset(2, 4)),
       ],
     );
+
+BoxDecoration playbackRelief({
+  required double depth,
+  double? radius,
+  Color color = paper,
+}) => BoxDecoration(
+  color: color,
+  shape: radius == null ? BoxShape.circle : BoxShape.rectangle,
+  borderRadius: radius == null ? null : BorderRadius.circular(radius),
+  boxShadow: [
+    BoxShadow(
+      color: const Color(0xd9ffffff),
+      offset: Offset(-depth, -depth),
+      blurRadius: depth * 2.3,
+    ),
+    BoxShadow(
+      color: const Color(0x4760728c),
+      offset: Offset(depth, depth),
+      blurRadius: depth * 2.3,
+    ),
+  ],
+);
 
 class ReliefPanel extends StatelessWidget {
   const ReliefPanel({

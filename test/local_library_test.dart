@@ -142,7 +142,18 @@ void main() {
     await host.library();
     await tester.tap(find.byTooltip('曲库'));
     await tester.pump();
-    await tester.tap(find.text('全部歌曲'));
+    final playlistsTab = find.widgetWithText(TextButton, '歌单');
+    final artistsTab = find.widgetWithText(TextButton, '歌手');
+    final songsTab = find.widgetWithText(TextButton, '全部歌曲');
+    expect(
+      tester.getCenter(playlistsTab).dx,
+      lessThan(tester.getCenter(artistsTab).dx),
+    );
+    expect(
+      tester.getCenter(artistsTab).dx,
+      lessThan(tester.getCenter(songsTab).dx),
+    );
+    await tester.tap(songsTab);
     await tester.pumpAndSettle();
 
     final fields = find.byType(TextField);
@@ -217,6 +228,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.called('load').last.arguments['id'], 'c');
   });
+
+  testWidgets(
+    'Car search keeps results visible when the IME only resizes the window',
+    (tester) async {
+      tester.view.physicalSize = const Size(1920, 900);
+      tester.view.devicePixelRatio = 1.5;
+      addTearDown(tester.view.reset);
+      final host = FakePlayerHost(tester);
+      await tester.pumpWidget(const DiPlayer());
+      await tester.pump();
+      await host.library();
+      await host.time('c', playing: false);
+      await tester.tap(find.byTooltip('曲库'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全部歌曲'));
+      await tester.pumpAndSettle();
+
+      final field = find.byType(TextField);
+      final title = find.text('曲库');
+      final playback = find.byKey(const ValueKey('car-playback-controls'));
+      Finder result(String label) => find.widgetWithText(ListTile, label);
+      expect(title, findsOneWidget);
+      expect(playback, findsOneWidget);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(1920, 330);
+      await tester.pumpAndSettle();
+      expect(title, findsNothing);
+      expect(playback, findsNothing);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(result('曲目 2').hitTestable(), findsOneWidget);
+      expect(result('曲目 10').hitTestable(), findsOneWidget);
+      expect(tester.getRect(result('曲目 10')).bottom, lessThanOrEqualTo(220));
+
+      await tester.drag(result('曲目 2'), const Offset(0, -100));
+      await tester.pumpAndSettle();
+      expect(result('公路').hitTestable(), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.enterText(field, '公路');
+      await tester.pumpAndSettle();
+      expect(result('曲目 2'), findsNothing);
+      expect(result('公路').hitTestable(), findsOneWidget);
+
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(result('公路').hitTestable(), findsOneWidget);
+      expect(playback, findsNothing);
+      tester.view.physicalSize = const Size(1920, 900);
+      await tester.pumpAndSettle();
+      expect(title, findsOneWidget);
+      expect(playback, findsOneWidget);
+      expect(result('公路').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Refresh preserves playback and USB reconnect preserves the queue and position',
