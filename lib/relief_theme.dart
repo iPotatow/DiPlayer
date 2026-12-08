@@ -1,118 +1,74 @@
 import 'package:flutter/material.dart';
 
+import 'deck_icons.dart';
+
 const paper = Color(0xfff5f1fa);
-const _violetTint = Color(0xffede0fb);
-const _cyanTint = Color(0xffdcf6f8);
-const surfaceGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [_violetTint, paper, _cyanTint],
-  stops: [0, .45, 1],
-);
-const windowBackdrop = BoxDecoration(gradient: surfaceGradient);
-const carSurface = BoxDecoration(gradient: surfaceGradient);
 const carRail = BoxDecoration(
-  gradient: LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [_violetTint, _cyanTint],
-  ),
+  color: Color(0x50f8f5fc),
   border: Border(right: BorderSide(color: surfaceOutline)),
 );
-const selectedGradient = LinearGradient(colors: [_violetTint, _cyanTint]);
 
 const accent = Color(0xff7e3ae4);
-const lakeCyan = Color(0xff3ad3e4);
 const accentInk = Color(0xff652bc4);
 const cyanInk = Color(0xff087481);
-const controlGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [accentInk, cyanInk],
-);
 const surface = Color(0xfffbfbfe);
+const reliefSurface = Color(0xfff0eff8);
+const reliefShadow = Color(0x29495069);
 const ink = Color(0xff1c1e26);
 const muted = Color(0xff555a71);
 const accentOutline = accentInk;
-const selected = _violetTint;
+const selected = Color(0xffede0fb);
 const highlight = Color(0xfff1eafa);
 const line = Color(0xffd9d5e4);
 const surfaceOutline = Color(0xffdfd9e9);
 const carPageGutter = 32.0;
 const carSectionTop = 18.0;
 
-class PlaybackTrackShape extends RoundedRectSliderTrackShape {
-  const PlaybackTrackShape();
+class DeckBackdrop extends StatelessWidget {
+  const DeckBackdrop({super.key});
 
   @override
-  void paint(
-    PaintingContext context,
-    Offset offset, {
-    required RenderBox parentBox,
-    required SliderThemeData sliderTheme,
-    required Animation<double> enableAnimation,
-    required TextDirection textDirection,
-    required Offset thumbCenter,
-    Offset? secondaryOffset,
-    bool isDiscrete = false,
-    bool isEnabled = false,
-    double additionalActiveTrackHeight = 2,
-  }) {
-    if (!isEnabled || secondaryOffset != null) {
-      super.paint(
-        context,
-        offset,
-        parentBox: parentBox,
-        sliderTheme: sliderTheme,
-        enableAnimation: enableAnimation,
-        textDirection: textDirection,
-        thumbCenter: thumbCenter,
-        secondaryOffset: secondaryOffset,
-        isDiscrete: isDiscrete,
-        isEnabled: isEnabled,
-        additionalActiveTrackHeight: additionalActiveTrackHeight,
-      );
-      return;
-    }
-
-    final track = getPreferredRect(
-      parentBox: parentBox,
-      offset: offset,
-      sliderTheme: sliderTheme,
-      isEnabled: isEnabled,
-      isDiscrete: isDiscrete,
-    );
-    if (track.isEmpty) return;
-    final cap = track.height / 2;
-    final canvas = context.canvas;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(track, Radius.circular(cap)),
-      Paint()..color = sliderTheme.inactiveTrackColor!,
-    );
-
-    final ltr = textDirection == TextDirection.ltr;
-    if (ltr
-        ? thumbCenter.dx <= track.left + cap
-        : thumbCenter.dx >= track.right - cap) {
-      return;
-    }
-    final active = Rect.fromLTRB(
-      ltr ? track.left : (thumbCenter.dx - cap).clamp(track.left, track.right),
-      track.top - additionalActiveTrackHeight / 2,
-      ltr ? (thumbCenter.dx + cap).clamp(track.left, track.right) : track.right,
-      track.bottom + additionalActiveTrackHeight / 2,
-    );
-    const gradient = LinearGradient(
-      begin: AlignmentDirectional.centerStart,
-      end: AlignmentDirectional.centerEnd,
-      colors: [accent, lakeCyan],
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(active, Radius.circular(active.height / 2)),
-      Paint()
-        ..shader = gradient.createShader(active, textDirection: textDirection),
-    );
-  }
+  Widget build(BuildContext context) => const Stack(
+    fit: StackFit.expand,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment(-1, -.85),
+            end: Alignment(1, .9),
+            colors: [
+              Color(0xffe8dcfa),
+              Color(0xffeee5fa),
+              Color(0xfff4f2fb),
+              Color(0xffe1f2f4),
+              Color(0xffcfedef),
+            ],
+            stops: [0, .24, .48, .73, 1],
+          ),
+        ),
+      ),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(.9, -.7),
+            radius: 1.14,
+            colors: [Color(0xc2bee9ea), Color(0x53c7eceb), Color(0x00c7eceb)],
+            stops: [0, .42, 1],
+          ),
+        ),
+      ),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-.65, 1.12),
+            radius: 1.25,
+            colors: [Color(0xa7d3b9f5), Color(0x3bddc8f7), Color(0x00ddc8f7)],
+            stops: [0, .45, 1],
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 extension CarInputDecoration on InputDecoration {
@@ -173,30 +129,20 @@ class DeckPage extends StatelessWidget {
   );
 }
 
-BoxDecoration relief(
-  double radius, {
-  Color color = surface,
-  bool pressed = false,
-}) => BoxDecoration(
-  color: color,
-  borderRadius: BorderRadius.circular(radius),
-  border: Border.all(
-    color: pressed
-        ? line
-        : color == accent
-        ? accent
-        : surfaceOutline,
-  ),
-  boxShadow: pressed
-      ? const []
-      : const [
-          BoxShadow(
-            color: Color(0x14505c80),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-);
+BoxDecoration relief(double radius, {Color color = reliefSurface}) =>
+    BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: const Color(0x99ffffff)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x99ffffff),
+          blurRadius: 5,
+          offset: Offset(-2, -2),
+        ),
+        BoxShadow(color: reliefShadow, blurRadius: 6, offset: Offset(2, 4)),
+      ],
+    );
 
 class ReliefPanel extends StatelessWidget {
   const ReliefPanel({
@@ -204,20 +150,16 @@ class ReliefPanel extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.radius = 20,
     this.raised = true,
-    this.flat = false,
     super.key,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
   final bool raised;
-  final bool flat;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: flat
-        ? const BoxDecoration()
-        : raised
+    decoration: raised
         ? relief(radius)
         : BoxDecoration(
             color: surface,
@@ -249,7 +191,7 @@ Widget deckSectionHeading(String label, IconData icon) => Row(
   children: [
     Icon(icon, color: accentOutline, size: 24),
     const SizedBox(width: 10),
-    Flexible(child: heading(label, size: 29)),
+    Flexible(child: heading(label, size: deckTitleSize)),
   ],
 );
 
@@ -286,5 +228,124 @@ class DeckStatus extends StatelessWidget {
         if (action case final button?) ...[const SizedBox(height: 8), button],
       ],
     ),
+  );
+}
+
+// Keep the shell fixed and use the same hierarchy in local and cloud pages.
+const deckTitleSize = 29.0;
+const deckSectionSize = 23.0;
+const deckRowHeight = 64.0;
+const deckActionSize = 48.0;
+const deckActionStyle = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
+const deckMetaStyle = TextStyle(color: muted, fontSize: 15);
+
+Widget deckRowTitle(String label) => Text(
+  label,
+  maxLines: 1,
+  overflow: TextOverflow.ellipsis,
+  style: const TextStyle(color: ink, fontSize: 19, fontWeight: FontWeight.w600),
+);
+
+Widget deckRowMeta(String label, {int maxLines = 1}) => Text(
+  label,
+  maxLines: maxLines,
+  overflow: TextOverflow.ellipsis,
+  style: deckMetaStyle,
+);
+
+class DeckCollectionHeader extends StatelessWidget {
+  const DeckCollectionHeader({
+    required this.title,
+    required this.icon,
+    required this.onBack,
+    this.backLabel = '返回',
+    this.source,
+    this.primary,
+    this.secondary,
+    super.key,
+  });
+
+  final String title;
+  final IconData icon;
+  final VoidCallback? onBack;
+  final String backLabel;
+  final String? source;
+  final Widget? primary, secondary;
+
+  @override
+  Widget build(BuildContext context) {
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        deckSectionHeading(title, icon),
+        if (source != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 34),
+            child: deckRowMeta(source!),
+          ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.end,
+      children: [
+        if (secondary != null) secondary!,
+        if (primary != null) primary!,
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final stackActions =
+            MediaQuery.textScalerOf(context).scale(16) > 24 ||
+            bounds.maxWidth < 390;
+        final back = IconButton(
+          tooltip: backLabel,
+          onPressed: onBack,
+          icon: const Icon(DeckIcons.back),
+        );
+        if (stackActions) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  back,
+                  const SizedBox(width: 8),
+                  Expanded(child: titleBlock),
+                ],
+              ),
+              actions,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            back,
+            const SizedBox(width: 8),
+            Expanded(child: titleBlock),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: bounds.maxWidth * .57),
+              child: actions,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class DeckListPanel extends StatelessWidget {
+  const DeckListPanel({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ReliefPanel(
+    radius: 18,
+    raised: false,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: child,
   );
 }

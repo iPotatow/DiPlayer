@@ -173,6 +173,10 @@ void main() {
 
     await tester.tap(find.text('歌手'));
     await tester.pumpAndSettle();
+    await tester.enterText(fields, 'haian');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, '海岸'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '晚风'), findsNothing);
     await tester.enterText(fields, '晚风');
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ListTile, '海岸'), findsNothing);
@@ -182,6 +186,36 @@ void main() {
     await tester.tap(find.byTooltip('返回歌手'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(fields).controller!.text, '晚风');
+  });
+
+  testWidgets('Playlist search keeps a result tappable over the keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    tester.view.padding = const FakeViewPadding(top: 84, bottom: 96);
+    addTearDown(tester.view.reset);
+    final host = FakePlayerHost(tester);
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await host.library();
+    await tester.tap(find.byTooltip('曲库'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索本地音乐'));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    tester.view.padding = const FakeViewPadding(top: 84);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 570);
+    await tester.enterText(field, '公路');
+    await tester.pumpAndSettle();
+    final result = find.byKey(const ValueKey('c')).hitTestable();
+    expect(result, findsOneWidget);
+    expect(tester.getRect(result).bottom * 1.5, lessThanOrEqualTo(510));
+    expect(tester.takeException(), isNull);
+    await tester.tap(result);
+    await tester.pumpAndSettle();
+    expect(host.called('load').last.arguments['id'], 'c');
   });
 
   testWidgets(

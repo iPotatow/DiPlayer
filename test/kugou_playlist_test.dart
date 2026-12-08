@@ -13,6 +13,80 @@ const _store = MethodChannel('diplayer/kugou-session');
 const _session = KugouSession('42', 'test-token', '车主');
 
 void main() {
+  testWidgets('Kugou keeps the active playback bar centered and tappable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    tester.view.padding = const FakeViewPadding(top: 84, bottom: 96);
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(Player.channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(_store, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(Player.channel, null);
+      messenger.setMockMethodCallHandler(_store, null);
+    });
+    Future<void> emit(String event, Map<String, Object> state) async {
+      await messenger.handlePlatformMessage(
+        Player.channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('event', [event, jsonEncode(state)]),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await emit('library', {
+      'label': 'U 盘',
+      'tracks': [
+        {
+          'id': 'one',
+          'title': '播放中的歌曲',
+          'artist': '测试歌手',
+          'folder': '本地歌单',
+          'ms': 210000,
+        },
+      ],
+    });
+    await emit('time', {
+      'id': 'one',
+      'playing': true,
+      'duration': 210000,
+      'ms': 27000,
+    });
+    final pause = find.byTooltip('暂停').hitTestable();
+    final before = tester.getRect(pause);
+    expect(
+      before.center.dx,
+      closeTo(
+        tester
+            .getCenter(find.byKey(const ValueKey('car-playback-controls')))
+            .dx,
+        .01,
+      ),
+    );
+    await tester.tap(find.byTooltip('曲库'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('我的酷狗歌单'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('扫码登录'), findsOneWidget);
+    expect(tester.getRect(pause), before);
+    await tester.tap(pause);
+    await tester.pump();
+    expect(calls.where((call) => call.method == 'toggle'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Keeps the 1080p dashboard around My Kugou Playlists', (
     tester,
   ) async {
@@ -140,7 +214,7 @@ void main() {
     expect(find.text('测试曲目'), findsOneWidget);
     expect(find.text('测试歌手'), findsOneWidget);
     expect(api.openedId, '2');
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(app(key: const ValueKey(2)));
@@ -233,7 +307,7 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(api.sourceUrl, link);
-    expect(find.text('测试洛雪音源'), findsOneWidget);
+    expect(find.textContaining('测试洛雪音源'), findsOneWidget);
     expect(find.text('FLAC 无损'), findsOneWidget);
     await tester.tap(find.text('更换音源'));
     await tester.pumpAndSettle();

@@ -22,6 +22,8 @@ class _KugouFrame extends StatelessWidget {
     required this.title,
     required this.child,
     this.actions = const [],
+    this.source,
+    this.primary,
     this.embedded = false,
     this.onClose,
     this.canGoBack = true,
@@ -30,6 +32,8 @@ class _KugouFrame extends StatelessWidget {
   final String title;
   final Widget child;
   final List<Widget> actions;
+  final String? source;
+  final Widget? primary;
   final bool embedded, canGoBack;
   final VoidCallback? onClose;
 
@@ -38,32 +42,35 @@ class _KugouFrame extends StatelessWidget {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            if (embedded)
-              IconButton(
-                tooltip: '返回',
-                icon: const Icon(DeckIcons.back),
-                onPressed: canGoBack
-                    ? onClose ?? () => Navigator.maybePop(context)
-                    : null,
-              )
-            else
-              const BackButton(),
-            const SizedBox(width: 8),
-            Expanded(child: deckSectionHeading(title, DeckIcons.cloudPlaylist)),
-            ...actions,
-          ],
+        DeckCollectionHeader(
+          title: title,
+          icon: DeckIcons.cloudPlaylist,
+          source: source,
+          onBack: canGoBack
+              ? onClose ?? () => Navigator.maybePop(context)
+              : null,
+          primary: primary,
+          secondary: actions.isEmpty
+              ? null
+              : Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         Expanded(child: child),
       ],
     );
     if (embedded) return content;
     return Scaffold(
-      body: DecoratedBox(
-        decoration: windowBackdrop,
-        child: SafeArea(child: DeckPage(child: content)),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DeckBackdrop(),
+          SafeArea(child: DeckPage(child: content)),
+        ],
       ),
     );
   }
@@ -222,15 +229,23 @@ class _KugouPageState extends State<KugouPage> {
   }
 
   void _openPlaylist(KugouSession session, KugouPlaylist playlist) {
+    final embedded = widget.onClose != null;
+    Widget detail() => _KugouPlaylistDetail(
+      api: _api,
+      session: session,
+      playlist: playlist,
+      embedded: embedded,
+    );
     Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => _KugouPlaylistDetail(
-          api: _api,
-          session: session,
-          playlist: playlist,
-          embedded: widget.onClose != null,
-        ),
-      ),
+      embedded
+          ? PageRouteBuilder<void>(
+              // The gradient belongs to the shell; don't blend two
+              // transparent route bodies during a content-only change.
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+              pageBuilder: (_, _, _) => detail(),
+            )
+          : MaterialPageRoute<void>(builder: (_) => detail()),
     );
   }
 
@@ -269,20 +284,23 @@ class _KugouPageState extends State<KugouPage> {
                     child: Text(message, style: const TextStyle(color: muted)),
                   ),
                 Expanded(
-                  child: ReliefPanel(
-                    raised: false,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: DeckListPanel(
                     child: _PagedList<KugouPlaylist>(
                       fetch: (page) => _api.playlists(session, page),
                       empty: '这个账号暂无歌单。',
                       tile: (playlist) => ListTile(
                         minTileHeight: 64,
                         leading: libraryGroupIcon(DeckIcons.playlist),
-                        title: heading(playlist.name, size: 19),
-                        subtitle: playlist.count == null
-                            ? null
-                            : Text('${playlist.count} 首'),
-                        trailing: const Icon(DeckIcons.chevron),
+                        title: deckRowTitle(playlist.name),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (playlist.count case final count?)
+                              deckRowMeta('$count 首'),
+                            const SizedBox(width: 12),
+                            const Icon(DeckIcons.chevron),
+                          ],
+                        ),
                         onTap: _busy
                             ? null
                             : () => _openPlaylist(session, playlist),
@@ -307,7 +325,7 @@ class _KugouPageState extends State<KugouPage> {
         padding: const EdgeInsets.all(12),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 510),
-          child: Padding(
+          child: ReliefPanel(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -713,132 +731,126 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   Widget build(BuildContext context) {
     final hasFailures = _failures[_quality]?.isNotEmpty ?? false;
     final canDownload = !_busy && !_sourceBusy && _source != null;
+    final settings = [
+      OutlinedButton(
+        onPressed: _busy || _sourceBusy ? null : _editSourceUrl,
+        child: Text(_source == null ? '设置音源链接' : '更换音源'),
+      ),
+      PopupMenuButton<KugouDownloadQuality>(
+        tooltip: '下载音质',
+        enabled: canDownload,
+        initialValue: _quality,
+        onSelected: (quality) => setState(() => _preferredQuality = quality),
+        itemBuilder: (_) => [
+          for (final quality in _source?.qualities ?? <KugouDownloadQuality>[])
+            PopupMenuItem(value: quality, child: Text(quality.label)),
+        ],
+        child: Container(
+          constraints: const BoxConstraints(minHeight: deckActionSize),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            border: Border.all(color: line),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _quality.label,
+                style: deckActionStyle.copyWith(
+                  color: canDownload ? ink : muted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(DeckIcons.down, size: 20),
+            ],
+          ),
+        ),
+      ),
+    ];
+    final inlineSettings =
+        widget.embedded && MediaQuery.sizeOf(context).width >= 1000;
     return PopScope(
-      canPop: !_busy && !_sourceBusy,
+      canPop: !_busy,
       child: _KugouFrame(
         title: widget.playlist.name,
         embedded: widget.embedded,
-        canGoBack: !_busy && !_sourceBusy,
-        actions: [
-          if (!_busy)
-            FilledButton.icon(
-              onPressed: canDownload ? _confirmBatch : null,
-              icon: const Icon(DeckIcons.downloadBatch),
-              label: const Text('下载歌单'),
-            ),
-        ],
+        canGoBack: !_busy,
+        source: _sourceBusy
+            ? '酷狗 · 正在准备音源…'
+            : '酷狗 · ${_source?.name ?? '未设置音源'} · 保存到 $_target',
+        actions: inlineSettings ? settings : const [],
+        primary: FilledButton.icon(
+          onPressed: canDownload ? _confirmBatch : null,
+          icon: const Icon(DeckIcons.downloadBatch),
+          label: const Text('下载歌单'),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ReliefPanel(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: heading(
-                          _sourceBusy
-                              ? '正在准备洛雪音源…'
-                              : _source?.name ?? '当前没有可用的洛雪音源。',
-                          size: 17,
-                        ),
-                      ),
-                      OutlinedButton(
-                        onPressed: _busy || _sourceBusy ? null : _editSourceUrl,
-                        child: Text(_source == null ? '设置音源链接' : '更换音源'),
-                      ),
+            if (!inlineSettings)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: settings,
+                ),
+              ),
+            if (_busy || _message != null || hasFailures)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_busy) ...[
+                      const SizedBox(height: 10),
+                      const LinearProgressIndicator(),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(child: heading(_quality.label, size: 17)),
-                      PopupMenuButton<KugouDownloadQuality>(
-                        tooltip: '下载音质',
-                        enabled: canDownload,
-                        initialValue: _quality,
-                        onSelected: (quality) =>
-                            setState(() => _preferredQuality = quality),
-                        itemBuilder: (_) => [
-                          for (final quality
-                              in _source?.qualities ?? <KugouDownloadQuality>[])
-                            PopupMenuItem(
-                              value: quality,
-                              child: Text(quality.label),
-                            ),
-                        ],
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: line),
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [Text('选择音质'), Icon(DeckIcons.down)],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '保存到 $_target',
-                    style: const TextStyle(color: muted, fontSize: 15),
-                  ),
-                  if (_busy) ...[
-                    const SizedBox(height: 10),
-                    const LinearProgressIndicator(),
-                  ],
-                  if (_message != null || hasFailures || _busy)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                _message ?? '',
-                                style: const TextStyle(
-                                  color: ink,
-                                  fontSize: 16,
+                    if (_message != null || hasFailures || _busy)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  _message ?? '',
+                                  style: const TextStyle(
+                                    color: ink,
+                                    fontSize: 16,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          if (_busy)
-                            OutlinedButton(
-                              onPressed: _batch && !_stop
-                                  ? () => setState(() => _stop = true)
-                                  : null,
-                              child: Text(
-                                _stop
-                                    ? '正在停止…'
-                                    : _batch
-                                    ? '当前曲目完成后停止'
-                                    : '正在下载…',
+                            if (_busy)
+                              OutlinedButton(
+                                onPressed: _batch && !_stop
+                                    ? () => setState(() => _stop = true)
+                                    : null,
+                                child: Text(
+                                  _stop
+                                      ? '正在停止…'
+                                      : _batch
+                                      ? '当前曲目完成后停止'
+                                      : '正在下载…',
+                                ),
                               ),
-                            ),
-                          if (hasFailures && !_busy)
-                            TextButton(
-                              onPressed: _showFailures,
-                              child: const Text('查看失败曲目'),
-                            ),
-                        ],
+                            if (hasFailures && !_busy)
+                              TextButton(
+                                onPressed: _showFailures,
+                                child: const Text('查看失败曲目'),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
             Expanded(
-              child: ReliefPanel(
-                raised: false,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: DeckListPanel(
                 child: _PagedList<KugouSong>(
                   fetch: _fetch,
                   empty: '这份歌单暂无曲目。',
@@ -848,16 +860,15 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
                         ? _status[(key, _quality)]
                         : '曲目缺少音频 ID';
                     return ListTile(
-                      minTileHeight: 64,
-                      leading: const Icon(DeckIcons.song, color: accentInk),
-                      title: heading(song.title, size: 19),
-                      subtitle: Text(
+                      minTileHeight: deckRowHeight,
+                      leading: libraryGroupIcon(DeckIcons.song),
+                      title: deckRowTitle(song.title),
+                      subtitle: deckRowMeta(
                         [
                           if (song.artist.isNotEmpty) song.artist,
                           ?status,
                         ].join(' · '),
                         maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                       ),
                       trailing: SizedBox.square(
                         dimension: 48,
