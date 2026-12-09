@@ -626,6 +626,12 @@ class _DeckState extends State<Deck>
       (Page.library, '曲库', DeckIcons.library),
       (Page.playing, '正在播放', DeckIcons.nowPlaying),
     ];
+    const buttonSize = 64.0;
+    final buttonStyle = IconButton.styleFrom(
+      fixedSize: const Size.square(buttonSize),
+      padding: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    );
     return Padding(
       key: const ValueKey('car-navigation'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -639,33 +645,28 @@ class _DeckState extends State<Deck>
               itemBuilder: (_, index) {
                 final (destination, label, icon) = destinations[index];
                 final active = page == destination;
-                return IconButton(
-                  key: ValueKey(('car-navigation', destination)),
-                  tooltip: label,
-                  isSelected: active,
-                  onPressed: () => navigate(destination),
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size(64, 56),
-                    padding: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  icon: DecoratedBox(
-                    decoration: active
-                        ? BoxDecoration(
-                            color: selected,
-                            border: Border.all(color: surfaceOutline),
-                            borderRadius: BorderRadius.circular(14),
-                          )
-                        : relief(14),
-                    child: SizedBox(
-                      width: 62,
-                      height: 48,
-                      child: Icon(
-                        icon,
-                        color: active ? accentInk : ink,
-                        size: carNavIconSize,
+                return Center(
+                  child: IconButton(
+                    key: ValueKey(('car-navigation', destination)),
+                    tooltip: label,
+                    isSelected: active,
+                    onPressed: () => navigate(destination),
+                    style: buttonStyle,
+                    icon: DecoratedBox(
+                      decoration: active
+                          ? BoxDecoration(
+                              color: selected,
+                              border: Border.all(color: surfaceOutline),
+                              borderRadius: BorderRadius.circular(14),
+                            )
+                          : relief(14),
+                      child: SizedBox.square(
+                        dimension: buttonSize,
+                        child: Icon(
+                          icon,
+                          color: active ? accentInk : ink,
+                          size: carNavIconSize,
+                        ),
                       ),
                     ),
                   ),
@@ -677,13 +678,7 @@ class _DeckState extends State<Deck>
             key: const ValueKey('car-music-directory'),
             tooltip: '选择音乐目录',
             onPressed: () => player.send('pick'),
-            style: IconButton.styleFrom(
-              fixedSize: const Size(64, 56),
-              padding: EdgeInsets.zero,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
+            style: buttonStyle,
             icon: const Icon(DeckIcons.usb, size: carNavIconSize),
           ),
         ],
@@ -814,25 +809,6 @@ class _DeckState extends State<Deck>
                                               ),
                                             ),
                                           const SizedBox(height: 8),
-                                          FilledButton.icon(
-                                            onPressed: player.available
-                                                ? player.toggle
-                                                : null,
-                                            icon: Icon(
-                                              player.playing
-                                                  ? DeckIcons.pause
-                                                  : DeckIcons.play,
-                                            ),
-                                            label: Text(
-                                              !player.available
-                                                  ? '重新连接 U 盘'
-                                                  : player.playing
-                                                  ? '暂停播放'
-                                                  : player.position > 0
-                                                  ? '继续播放'
-                                                  : '播放歌曲',
-                                            ),
-                                          ),
                                           TextButton.icon(
                                             onPressed: () =>
                                                 navigate(Page.playing),

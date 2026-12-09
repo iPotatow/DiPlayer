@@ -100,6 +100,19 @@ void main() {
     ];
 
     final initialButtons = buttonRects();
+    for (final button in initialButtons) {
+      expect(button.size, const Size.square(64));
+    }
+    for (final icon in [
+      DeckIcons.home,
+      DeckIcons.library,
+      DeckIcons.nowPlaying,
+    ]) {
+      final tile = find
+          .ancestor(of: find.byIcon(icon), matching: find.byType(DecoratedBox))
+          .first;
+      expect(tester.getSize(tile), const Size.square(64));
+    }
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer();
     await mouse.moveTo(tester.getCenter(find.byTooltip('曲库')));
@@ -300,9 +313,26 @@ void main() {
             find.byKey(const ValueKey('car-playback-transport')),
           );
           expect(progress.top, tester.getTopLeft(controls).dy);
-          final lastPlayed = tester.getRect(
-            find.byKey(const ValueKey('car-home-last-played')),
+          final lastPlayedCard = find.byKey(
+            const ValueKey('car-home-last-played'),
           );
+          expect(
+            find.descendant(
+              of: lastPlayedCard,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is FilledButton,
+              ),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: lastPlayedCard,
+              matching: find.text('查看歌词'),
+            ),
+            findsOneWidget,
+          );
+          final lastPlayed = tester.getRect(lastPlayedCard);
           final playlists = tester.getRect(
             find.byKey(const ValueKey('car-home-playlists')),
           );
