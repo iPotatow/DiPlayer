@@ -40,7 +40,7 @@ final class UsbLibrary {
             DocumentsContract.Document.COLUMN_SIZE
     };
     private static final String[] TAG_FIELDS = {
-            "title", "artist", "ms", "tagsRead"
+            "title", "artist", "album", "albumArtist", "ms", "tagsRead"
     };
 
     interface Progress {
@@ -76,6 +76,8 @@ final class UsbLibrary {
                         .put("id", row.getString("id"))
                         .put("title", row.getString("title"))
                         .put("artist", row.getString("artist"))
+                        .put("album", row.optString("album"))
+                        .put("albumArtist", row.optString("albumArtist"))
                         .put("folder", row.optString("folder"))
                         .put("folderPath", row.opt("folderPath"))
                         .put("file", row.optString("file"))
@@ -209,6 +211,7 @@ final class UsbLibrary {
                             && modified == previousRow.optLong("modified")
                             && size == previousRow.optLong("size")
                             && name.equals(previousRow.optString("file"))
+                            && previousRow.has("albumArtist")
                             && previousRow.optBoolean("tagsRead");
                     String fallbackArtist = "未知歌手";
                     String fallbackTitle = title;
@@ -253,6 +256,8 @@ final class UsbLibrary {
             reader.setDataSource(context, uri);
             row.put("title", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE), fallbackTitle))
                     .put("artist", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST), fallbackArtist))
+                    .put("album", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM), ""))
+                    .put("albumArtist", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST), ""))
                     .put("ms", Math.max(0, tagNumber(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION))))
                     .put("tagsRead", true);
         } catch (RuntimeException ignored) {

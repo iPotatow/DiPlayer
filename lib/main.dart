@@ -169,7 +169,8 @@ enum TrackAction { next, append, favorite, playlist, remove }
 enum LibraryTab {
   playlists('歌单'),
   artists('歌手'),
-  songs('全部歌曲');
+  songs('全部歌曲'),
+  albums('专辑');
 
   const LibraryTab(this.label);
   final String label;
@@ -185,7 +186,6 @@ class Deck extends StatefulWidget {
 class _DeckState extends State<Deck>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const carMinWidth = 900.0;
-  static const carRailWidth = 110.0;
   final player = Player();
   late final downloadSettings = DownloadSettings(KugouPlaylistApi());
   late final AnimationController drawer;
@@ -196,7 +196,7 @@ class _DeckState extends State<Deck>
   String? selectedGroup;
   final librarySearch = TextEditingController();
   final librarySearchFocus = FocusNode();
-  bool searchFromPlaylists = false;
+  (Page, LibraryTab, String?, String, bool)? searchOrigin;
   bool reorderingPlaylist = false;
   final kugouNavigator = GlobalKey<NavigatorState>();
   bool kugouOpen = false;
@@ -284,10 +284,11 @@ class _DeckState extends State<Deck>
       if (next == Page.settings && page != Page.settings) settingsOrigin = page;
       if (next == Page.library && page == Page.library) kugouVisible = false;
       page = next;
+      if (next == Page.home) searchOrigin = null;
       if (tab != null) {
+        searchOrigin = null;
         if (tab != libraryTab) {
           librarySearch.clear();
-          searchFromPlaylists = false;
         }
         libraryTab = tab;
         selectedGroup = null;
@@ -345,8 +346,17 @@ class _DeckState extends State<Deck>
       navigate(playbackOrigin);
     } else if (page == Page.library && selectedGroup != null) {
       setState(() => selectedGroup = null);
-    } else if (page == Page.library && searchFromPlaylists) {
-      navigate(Page.library, tab: LibraryTab.playlists);
+    } else if (page == Page.library && searchOrigin != null) {
+      final (origin, tab, group, query, wasKugou) = searchOrigin!;
+      librarySearchFocus.unfocus();
+      setState(() {
+        searchOrigin = null;
+        page = origin;
+        libraryTab = tab;
+        selectedGroup = group;
+        librarySearch.text = query;
+        kugouVisible = wasKugou;
+      });
     } else if (page != Page.home) {
       navigate(Page.home);
     } else if (player.playing) {
@@ -362,8 +372,10 @@ class _DeckState extends State<Deck>
   }
 
   void openLibrarySearch() {
+    final origin = searchOrigin ??
+        (page, libraryTab, selectedGroup, librarySearch.text, showingKugou);
     navigate(Page.library, tab: LibraryTab.songs);
-    setState(() => searchFromPlaylists = true);
+    setState(() => searchOrigin = origin);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && page == Page.library && libraryTab == LibraryTab.songs) {
         librarySearchFocus.requestFocus();
@@ -394,14 +406,6 @@ class _DeckState extends State<Deck>
               fit: StackFit.expand,
               children: [
                 const DeckBackdrop(key: ValueKey('deck-backdrop')),
-                if (wide)
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: carRailWidth + insets.left,
-                    child: const DecoratedBox(decoration: carRail),
-                  ),
                 SafeArea(
                   child: LayoutBuilder(
                     builder: (context, bounds) {
@@ -418,38 +422,44 @@ class _DeckState extends State<Deck>
                               children: [
                                 topBar(bounds.maxWidth),
                                 Expanded(
-                                  child: AnimatedSwitcher(
-                                    duration: reduced
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 180),
-                                    switchInCurve: Curves.easeOut,
-                                    switchOutCurve: Curves.easeIn,
-                                    layoutBuilder: (current, previous) => Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        for (final child in previous)
-                                          IgnorePointer(
-                                            child: ExcludeSemantics(
-                                              child: child,
+                                  child: withKugouPane(
+                                    AnimatedSwitcher(
+                                      duration: reduced
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 180),
+                                      switchInCurve: Curves.easeOut,
+                                      switchOutCurve: Curves.easeIn,
+                                      layoutBuilder: (current, previous) => Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          for (final child in previous)
+                                            IgnorePointer(
+                                              child: ExcludeSemantics(
+                                                child: child,
+                                              ),
                                             ),
-                                          ),
-                                        if (current != null) current,
-                                      ],
+                                          if (current != null) current,
+                                        ],
+                                      ),
+                                      child: KeyedSubtree(
+                                        key: ValueKey(page),
+                                        child: switch (page) {
+                                          Page.home => home(),
+                                          Page.settings => settingsPage(),
+                                          Page.library => library(),
+                                          Page.playing =>
+                                            current == null
+                                                ? libraryState('还没有可播放的歌曲')
+                                                : nowPlaying(
+                                                    current,
+                                                    bounds.maxWidth,
+                                                  ),
+                                        },
+                                      ),
                                     ),
-                                    child: KeyedSubtree(
-                                      key: ValueKey(page),
-                                      child: switch (page) {
-                                        Page.home => home(),
-                                        Page.settings => settingsPage(),
-                                        Page.library => library(),
-                                        Page.playing =>
-                                          current == null
-                                              ? libraryState('还没有可播放的歌曲')
-                                              : nowPlaying(
-                                                  current,
-                                                  bounds.maxWidth,
-                                                ),
-                                      },
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: edge(bounds.maxWidth),
+                                      vertical: 8,
                                     ),
                                   ),
                                 ),
@@ -508,18 +518,61 @@ class _DeckState extends State<Deck>
     );
   }
 
+  Widget withKugouPane(Widget child, {EdgeInsets? padding}) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: showingKugou,
+          child: ExcludeFocus(
+            excluding: showingKugou,
+            child: TickerMode(enabled: !showingKugou, child: child),
+          ),
+        ),
+        if (kugouOpen)
+          Offstage(
+            offstage: !showingKugou,
+            child: ExcludeFocus(
+              excluding: !showingKugou,
+              child: TickerMode(
+                enabled: showingKugou,
+                child: DeckPage(
+                  padding: padding ?? const EdgeInsets.fromLTRB(
+                    carPageGutter,
+                    carSectionTop,
+                    carPageGutter,
+                    20,
+                  ),
+                  child: Navigator(
+                    key: kugouNavigator,
+                    requestFocus: false,
+                    onGenerateRoute: (_) => MaterialPageRoute<void>(
+                      builder: (_) => KugouPage(
+                        onClose: closeKugou,
+                        downloadSettings: downloadSettings,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget wideDeck(Track? current, BoxConstraints bounds) {
-    final panelWidth = bounds.maxWidth - carRailWidth;
-    final queueWidth = panelWidth * .40;
+    final panelWidth = bounds.maxWidth;
+    final queueWidth = (panelWidth * .42).clamp(400.0, 620.0).toDouble();
     // Some car head units resize the Flutter surface without sending an IME inset.
     final compactLibrary =
         page == Page.library &&
         !showingKugou &&
         (MediaQuery.viewInsetsOf(context).bottom > 0 || bounds.maxHeight < 440);
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(width: carRailWidth, child: wideNavigation()),
+        if (!compactLibrary) wideNavigation(),
         Expanded(
           child: ClipRect(
             child: Stack(
@@ -532,65 +585,28 @@ class _DeckState extends State<Deck>
                     child: Column(
                       children: [
                         Expanded(
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Offstage(
-                                offstage: showingKugou,
-                                child: ExcludeFocus(
-                                  excluding: showingKugou,
-                                  child: TickerMode(
-                                    enabled: !showingKugou,
-                                    child: KeyedSubtree(
-                                      key: ValueKey(page),
-                                      child: switch (page) {
-                                        Page.home => wideHome(current),
-                                        Page.settings => settingsPage(),
-                                        Page.library => DeckPage(
-                                          maxWidth: panelWidth,
-                                          padding: EdgeInsets.fromLTRB(
-                                            carPageGutter,
-                                            compactLibrary ? 4 : carSectionTop,
-                                            carPageGutter,
-                                            compactLibrary ? 4 : 20,
-                                          ),
-                                          child: library(
-                                            panelWidth: panelWidth,
-                                            compactHeader: compactLibrary,
-                                          ),
-                                        ),
-                                        Page.playing => widePlaying(current),
-                                      },
-                                    ),
+                          child: withKugouPane(
+                            KeyedSubtree(
+                              key: ValueKey(page),
+                              child: switch (page) {
+                                Page.home => wideHome(current),
+                                Page.settings => settingsPage(),
+                                Page.library => DeckPage(
+                                  maxWidth: panelWidth,
+                                  padding: EdgeInsets.fromLTRB(
+                                    carPageGutter,
+                                    compactLibrary ? 4 : carSectionTop,
+                                    carPageGutter,
+                                    compactLibrary ? 4 : 20,
+                                  ),
+                                  child: library(
+                                    panelWidth: panelWidth,
+                                    compactHeader: compactLibrary,
                                   ),
                                 ),
-                              ),
-                              if (kugouOpen)
-                                Offstage(
-                                  offstage: !showingKugou,
-                                  child: ExcludeFocus(
-                                    excluding: !showingKugou,
-                                    child: TickerMode(
-                                      enabled: showingKugou,
-                                      child: DeckPage(
-                                        maxWidth: panelWidth,
-                                        child: Navigator(
-                                          key: kugouNavigator,
-                                          requestFocus: false,
-                                          onGenerateRoute: (_) =>
-                                              MaterialPageRoute<void>(
-                                                builder: (_) => KugouPage(
-                                                  onClose: closeKugou,
-                                                  downloadSettings:
-                                                      downloadSettings,
-                                                ),
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
+                                Page.playing => widePlaying(current),
+                              },
+                            ),
                           ),
                         ),
                         if (current != null && !compactLibrary)
@@ -644,60 +660,94 @@ class _DeckState extends State<Deck>
       (Page.library, '曲库', DeckIcons.library),
       (Page.playing, '正在播放', DeckIcons.nowPlaying),
     ];
-    const buttonSize = 64.0;
-    final buttonStyle = IconButton.styleFrom(
-      fixedSize: const Size.square(buttonSize),
-      padding: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    );
-    Widget destinationButton(Page destination, String label, IconData icon) {
-      final active = page == destination;
-      return IconButton(
-        key: ValueKey(('car-navigation', destination)),
-        tooltip: label,
-        isSelected: active,
-        onPressed: () => navigate(destination),
-        style: buttonStyle,
-        icon: DecoratedBox(
-          decoration: active
-              ? BoxDecoration(
-                  color: selected,
-                  border: Border.all(color: surfaceOutline),
-                  borderRadius: BorderRadius.circular(14),
-                )
-              : relief(14),
-          child: SizedBox.square(
-            dimension: buttonSize,
-            child: Icon(
-              icon,
-              color: active ? accentInk : ink,
-              size: carNavIconSize,
+    return Material(
+      key: const ValueKey('car-navigation'),
+      color: surface,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: surfaceOutline)),
+        ),
+        child: SizedBox(
+          height: 64,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: carPageGutter),
+            child: Row(
+              children: [
+                const Text(
+                  'DiPlayer',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (destination, label, icon) in destinations)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Tooltip(
+                              message: label,
+                              excludeFromSemantics: true,
+                              child: Semantics(
+                                selected: page == destination,
+                                child: TextButton.icon(
+                                  key: ValueKey(('car-navigation', destination)),
+                                  onPressed: () => navigate(
+                                    destination,
+                                    tab: destination == Page.library &&
+                                            searchOrigin != null
+                                        ? LibraryTab.playlists
+                                        : null,
+                                  ),
+                                  icon: Icon(icon, size: 21),
+                                  label: Text(label),
+                                  style: TextButton.styleFrom(
+                                    backgroundColor: page == destination
+                                        ? selected
+                                        : Colors.transparent,
+                                    foregroundColor: page == destination
+                                        ? accentInk
+                                        : ink,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '搜索',
+                  onPressed: openLibrarySearch,
+                  icon: const Icon(DeckIcons.search),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  key: const ValueKey(('car-navigation', Page.settings)),
+                  tooltip: '设置',
+                  isSelected: page == Page.settings,
+                  onPressed: () => navigate(Page.settings),
+                  icon: const Icon(Icons.settings_outlined),
+                  style: page == Page.settings
+                      ? IconButton.styleFrom(
+                          backgroundColor: selected,
+                          foregroundColor: accentInk,
+                        )
+                      : null,
+                ),
+              ],
             ),
           ),
         ),
-      );
-    }
-
-    return Padding(
-      key: const ValueKey('car-navigation'),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              itemCount: destinations.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (_, index) {
-                final (destination, label, icon) = destinations[index];
-                return Center(
-                  child: destinationButton(destination, label, icon),
-                );
-              },
-            ),
-          ),
-          destinationButton(Page.settings, '设置', Icons.settings_outlined),
-        ],
       ),
     );
   }
@@ -712,7 +762,7 @@ class _DeckState extends State<Deck>
     constraints: const BoxConstraints(minHeight: deckActionSize),
     child: Row(
       children: [
-        Expanded(child: heading('首页', size: deckTitleSize)),
+        Expanded(child: heading('本地音乐', size: deckTitleSize)),
         if (player.source.isNotEmpty) Flexible(child: librarySourceStatus()),
       ],
     ),
@@ -782,7 +832,7 @@ class _DeckState extends State<Deck>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            heading('上次播放', size: deckSectionSize),
+                            deckSectionHeading('上次播放', DeckIcons.nowPlaying),
                             const SizedBox(height: 18),
                             if (current == null)
                               DeckStatus(
@@ -860,9 +910,9 @@ class _DeckState extends State<Deck>
                             Row(
                               children: [
                                 Expanded(
-                                  child: heading(
+                                  child: deckSectionHeading(
                                     '我的歌单',
-                                    size: deckSectionSize,
+                                    DeckIcons.playlist,
                                   ),
                                 ),
                                 TextButton.icon(
@@ -934,12 +984,12 @@ class _DeckState extends State<Deck>
               Positioned(
                 left: carPageGutter,
                 right: area.maxWidth * .42,
-                top: 34,
+                top: carSectionTop,
                 bottom: 12,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    heading(current.title, size: 28),
+                    heading(current.title, size: deckTitleSize),
                     Text(
                       current.artist,
                       maxLines: 1,
@@ -997,15 +1047,43 @@ class _DeckState extends State<Deck>
             Row(
               children: [
                 Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox.square(
-                      dimension: 56,
-                      child: ReliefPanel(
-                        radius: 18,
-                        child: playbackModeButton(),
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 56,
+                        child: ReliefPanel(
+                          radius: 18,
+                          child: playbackModeButton(),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextButton(
+                          onPressed: () => navigate(Page.playing),
+                          style: TextButton.styleFrom(
+                            alignment: Alignment.centerLeft,
+                            foregroundColor: ink,
+                          ),
+                          child: Text.rich(
+                            TextSpan(
+                              text: track.title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              children: [
+                                if (track.artist.isNotEmpty)
+                                  TextSpan(
+                                    text: ' · ${track.artist}',
+                                    style: const TextStyle(color: muted),
+                                  ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1463,7 +1541,7 @@ class _DeckState extends State<Deck>
         if (!compact) ...[
           Row(
             children: [
-              Expanded(child: heading('曲库', size: deckTitleSize)),
+              Expanded(child: heading('本地曲库', size: deckTitleSize)),
               if (player.source.isNotEmpty) ...[
                 Flexible(child: librarySourceStatus(showSource: true)),
                 refreshLibraryButton(),
@@ -1475,6 +1553,12 @@ class _DeckState extends State<Deck>
         Row(
           key: const ValueKey('wide-library-search'),
           children: [
+            if (searchOrigin != null)
+              IconButton(
+                tooltip: '退出搜索',
+                onPressed: back,
+                icon: const Icon(DeckIcons.back),
+              ),
             Expanded(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -1504,9 +1588,11 @@ class _DeckState extends State<Deck>
                   onChanged: (_) => setState(() {}),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: libraryTab == LibraryTab.artists
-                        ? '搜索歌手'
-                        : '搜曲名或歌手',
+                    hintText: switch (libraryTab) {
+                      LibraryTab.artists => '搜索歌手',
+                      LibraryTab.albums => '搜索专辑',
+                      _ => '搜曲名、歌手、专辑或文件名',
+                    },
                     prefixIcon: const Icon(DeckIcons.search, size: 21),
                     suffixIcon: librarySearch.text.isEmpty
                         ? const SizedBox.shrink()
@@ -1630,14 +1716,7 @@ class _DeckState extends State<Deck>
               children: [
                 Expanded(child: heading(title, size: deckSectionSize)),
                 OutlinedButton.icon(
-                  onPressed: panelWidth == null
-                      ? () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                KugouPage(downloadSettings: downloadSettings),
-                          ),
-                        )
-                      : openKugou,
+                  onPressed: openKugou,
                   icon: const Icon(DeckIcons.cloudPlaylist),
                   label: const Text('我的酷狗歌单'),
                 ),
@@ -1860,6 +1939,25 @@ class _DeckState extends State<Deck>
     }
   }
 
+  void removeQueueTrack(Track track) {
+    final undo = player.removeFromQueue(track);
+    if (undo == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('已移出播放队列'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              if (!undo()) player.notice.value = '队列已更新，无法撤销';
+            },
+          ),
+        ),
+      );
+  }
+
   Future<void> clearHistory() async {
     if (await confirm('清空最近播放记录？', '清空') && mounted) player.clearRecent();
   }
@@ -1916,7 +2014,7 @@ class _DeckState extends State<Deck>
           pickPlaylist(track);
         case TrackAction.remove:
           if (queue) {
-            player.removeFromQueue(track);
+            removeQueueTrack(track);
           } else if (playlist != null) {
             player.removeFromPlaylist(playlist, track);
           }
@@ -2015,10 +2113,22 @@ class _DeckState extends State<Deck>
     }
     final groupName = selectedGroup;
     final groups = <String, List<Track>>{};
-    if (libraryTab == LibraryTab.artists) {
+    final albums = libraryTab == LibraryTab.albums;
+    final groupIcon = albums ? DeckIcons.nowPlaying : DeckIcons.artist;
+    if (libraryTab != LibraryTab.songs) {
       for (final track in player.tracks) {
         final artist = track.artist.trim();
-        final name = artist.isEmpty ? '未知歌手' : artist;
+        final album = track.album.trim();
+        if (albums && album.isEmpty) continue;
+        final albumArtist = track.albumArtist.trim();
+        final albumScope = albumArtist.isEmpty
+            ? 'folder:${track.folderPath}'
+            : 'artist:$albumArtist';
+        final name = albums
+            ? '$album\u0000$albumScope'
+            : artist.isEmpty
+            ? '未知歌手'
+            : artist;
         (groups[name] ??= []).add(track);
       }
     }
@@ -2032,7 +2142,12 @@ class _DeckState extends State<Deck>
         : player.tracks;
     final entries =
         groups.entries
-            .where((entry) => matchesMusicName(entry.key, query))
+            .where(
+              (entry) => matchesMusicName(
+                albums ? entry.value.first.album : entry.key,
+                query,
+              ),
+            )
             .toList()
           ..sort((a, b) => naturalCompare(a.key, b.key));
     final width = panelWidth ?? MediaQuery.sizeOf(context).width;
@@ -2106,8 +2221,8 @@ class _DeckState extends State<Deck>
             ),
           ] else if (groupName != null)
             DeckCollectionHeader(
-              title: groupName,
-              icon: DeckIcons.artist,
+              title: albums ? group.firstOrNull?.album ?? '专辑' : groupName,
+              icon: groupIcon,
               source: deckTrackCount(group.length),
               onBack: back,
               backLabel: '返回${libraryTab.label}',
@@ -2128,11 +2243,7 @@ class _DeckState extends State<Deck>
               (player.loading || player.error != null))
             scanStatus(),
           Expanded(
-            child: ReliefPanel(
-              padding: EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: panelWidth == null ? 0 : 4,
-              ),
+            child: DeckListPanel(
               child: switch ((player.loading, player.error, group.isEmpty)) {
                 (true, _, true) when player.tracks.isEmpty => scanningLibrary(),
                 (_, _, _)
@@ -2153,6 +2264,9 @@ class _DeckState extends State<Deck>
                   child: Text('这里暂时没有歌曲'),
                 ),
                 (_, _, true) => emptyLibrary(),
+                _ when albums && entries.isEmpty => const Center(
+                  child: DeckStatus(message: '曲库中没有带专辑标签的歌曲'),
+                ),
                 _ when libraryTab == LibraryTab.songs || groupName != null =>
                   ListView.separated(
                     shrinkWrap: panelWidth != null,
@@ -2177,23 +2291,31 @@ class _DeckState extends State<Deck>
                   itemCount: entries.length,
                   itemBuilder: (_, i) {
                     final entry = entries[i];
-                    final name = entry.key;
+                    final firstTrack = entry.value.first;
+                    final name = albums ? firstTrack.album : entry.key;
+                    final albumSource = firstTrack.albumArtist.trim().isEmpty
+                        ? firstTrack.playlistName
+                        : firstTrack.albumArtist;
+                    final count = deckTrackCount(entry.value.length);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 9),
                       child: ListTile(
                         minTileHeight: 70,
-                        leading: panelWidth == null
+                        leading: panelWidth == null || albums
                             ? SizedBox.square(
                                 dimension: 54,
-                                child: cover(entry.value.first),
+                                child: cover(firstTrack),
                               )
-                            : libraryGroupIcon(DeckIcons.artist),
+                            : libraryGroupIcon(groupIcon),
                         title: deckRowTitle(name),
                         subtitle: deckRowMeta(
-                          deckTrackCount(entry.value.length),
+                          albums ? '$albumSource · $count' : count,
                         ),
                         trailing: const Icon(DeckIcons.chevron),
-                        onTap: () => setState(() => selectedGroup = entry.key),
+                        onTap: () {
+                          librarySearchFocus.unfocus();
+                          setState(() => selectedGroup = entry.key);
+                        },
                       ),
                     );
                   },
@@ -2496,7 +2618,7 @@ class _DeckState extends State<Deck>
                       itemBuilder: (_, i) {
                         final track = queue[i];
                         final section = i == current
-                            ? '当前曲目'
+                            ? '正在播放'
                             : i == current + 1
                             ? '接下来播放'
                             : i == 0
@@ -2516,6 +2638,8 @@ class _DeckState extends State<Deck>
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (!openLyrics && !reorderingQueue)
+                                deckRowMeta(formatTime(track.duration)),
                               if (openLyrics || reorderingQueue)
                                 IconButton(
                                   tooltip: '上移',

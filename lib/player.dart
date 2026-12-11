@@ -23,13 +23,15 @@ class Track {
     : id = data['id'] as String,
       title = data['title'] as String,
       artist = data['artist'] as String,
+      album = data['album'] as String? ?? '',
+      albumArtist = data['albumArtist'] as String? ?? '',
       folder = data['folder'] as String,
       folderPath = data['folderPath'] as String? ?? data['folder'] as String,
       fileName = data['file'] as String? ?? '',
       duration = data['ms'] as int,
       hasLyrics = data['lyrics'] == true;
 
-  final String id, title, artist, folder;
+  final String id, title, artist, album, albumArtist, folder;
   final String fileName, folderPath;
   String get playlistName => folder.substring(folder.lastIndexOf('/') + 1);
   final int duration;
@@ -37,6 +39,8 @@ class Track {
   late final _searchText = [
     title,
     artist,
+    album,
+    albumArtist,
     fileName,
     folder,
   ].join(' ').toLowerCase();
@@ -163,6 +167,7 @@ class Player extends ChangeNotifier {
   final timing = ValueNotifier<int>(0);
   Map<String, dynamic> _resume = {};
   final _orderedQueue = <String>[];
+  int _queueRevision = 0;
   final _favorites = <String>[];
   final _recent = <String>[];
   final playlists = <LocalPlaylist>[];
@@ -298,6 +303,7 @@ class Player extends ChangeNotifier {
       select(track);
       return;
     }
+    _queueRevision++;
     _orderedQueue
       ..clear()
       ..addAll(group.map((track) => track.id).toSet());
@@ -378,11 +384,21 @@ class Player extends ChangeNotifier {
     notice.value = next ? '已设为下一首' : '已加入队尾';
   }
 
-  void removeFromQueue(Track track) {
-    if (track.id == id) return;
-    order.remove(track.id);
+  bool Function()? removeFromQueue(Track track) {
+    final index = order.indexOf(track.id);
+    if (track.id == id || index < 0) return null;
+    final orderedIndex = _orderedQueue.indexOf(track.id);
+    order.removeAt(index);
     _orderedQueue.remove(track.id);
     _queueChanged();
+    final revision = _queueRevision;
+    return () {
+      if (revision != _queueRevision || disposed) return false;
+      order.insert(index, track.id);
+      if (orderedIndex >= 0) _orderedQueue.insert(orderedIndex, track.id);
+      _queueChanged();
+      return true;
+    };
   }
 
   void clearUpcoming() {
@@ -395,6 +411,7 @@ class Player extends ChangeNotifier {
   }
 
   void _queueChanged() {
+    _queueRevision++;
     if (!shuffle) {
       _orderedQueue
         ..clear()
@@ -623,6 +640,7 @@ class Player extends ChangeNotifier {
   }
 
   void _loadLibrary(Map<String, dynamic> data) {
+    _queueRevision++;
     final cached = data['cached'] == true;
     final keep = data['sameSource'] == true;
     final previous = track;

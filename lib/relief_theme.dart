@@ -2,26 +2,20 @@ import 'package:flutter/material.dart';
 
 import 'deck_icons.dart';
 
-const paper = Color(0xffebf1f9);
-const carRail = BoxDecoration(
-  color: paper,
-  border: Border(right: BorderSide(color: surfaceOutline)),
-);
-
-// Motrix's light-theme download color and its DiPlayer contrast variants.
-const accent = Color(0xff16bbe9);
-const accentInk = Color(0xff08687e);
-const accentSurface = Color(0xffc6eff9);
-const surface = Color(0xfffbfbfe);
-const reliefSurface = Color(0xfff0eff8);
-const reliefShadow = Color(0x29495069);
-const ink = Color(0xff1c1e26);
-const muted = Color(0xff555a71);
+const paper = Color(0xffedf4f3);
+const accent = Color(0xff0b887e);
+const accentInk = Color(0xff00645b);
+const accentSurface = Color(0xffbde9e1);
+const surface = Color(0xfffcfefd);
+const reliefSurface = Color(0xfff5faf8);
+const reliefShadow = Color(0x16334d48);
+const ink = Color(0xff172b28);
+const muted = Color(0xff4d625e);
 const accentOutline = accentInk;
-const selected = Color(0xffd6f3fa);
-const highlight = Color(0xffe6f8fc);
-const line = Color(0xffd9d5e4);
-const surfaceOutline = Color(0xffdfd9e9);
+const selected = Color(0xffd7eee9);
+const highlight = Color(0xffe7f5f1);
+const line = Color(0xffcdded9);
+const surfaceOutline = Color(0xffd4e3df);
 const carPageGutter = 32.0;
 const carSectionTop = 18.0;
 
@@ -94,14 +88,9 @@ BoxDecoration relief(double radius, {Color color = reliefSurface}) =>
     BoxDecoration(
       color: color,
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: const Color(0x99ffffff)),
+      border: Border.all(color: surfaceOutline),
       boxShadow: const [
-        BoxShadow(
-          color: Color(0x99ffffff),
-          blurRadius: 5,
-          offset: Offset(-2, -2),
-        ),
-        BoxShadow(color: reliefShadow, blurRadius: 6, offset: Offset(2, 4)),
+        BoxShadow(color: reliefShadow, blurRadius: 8, offset: Offset(0, 3)),
       ],
     );
 

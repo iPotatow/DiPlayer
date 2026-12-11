@@ -290,6 +290,30 @@ class _SettingsPageState extends State<SettingsPage> {
         onTap: tap,
       );
 
+  Widget _section(String title, IconData icon, List<Widget> rows) {
+    return DeckListPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+            child: Row(
+              children: [
+                Icon(icon, color: accentInk, size: 21),
+                const SizedBox(width: 8),
+                Expanded(child: heading(title, size: deckSectionSize)),
+              ],
+            ),
+          ),
+          for (final (index, row) in rows.indexed) ...[
+            if (index > 0) deckListDivider(context, index),
+            row,
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.download,
@@ -308,67 +332,67 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           heading('设置', size: deckTitleSize),
           const SizedBox(height: 10),
-          heading('曲库', size: deckSectionSize),
-          _row(
-            DeckIcons.usb,
-            '选择音乐目录',
-            music.isEmpty ? '未选择' : music,
-            widget.onChooseMusic,
-          ),
-          const SizedBox(height: 10),
-          heading('下载', size: deckSectionSize),
-          _row(
-            DeckIcons.cloudPlaylist,
-            '音源',
-            download.loading ? '正在读取…' : download.source?.name ?? '未设置',
-            download.locked ? null : _editSource,
-          ),
-          deckListDivider(context, 0),
-          _row(DeckIcons.library, '下载平台', '酷狗', null),
-          deckListDivider(context, 1),
-          _row(
-            DeckIcons.nowPlaying,
-            '音质',
-            download.quality?.label ?? '自动',
-            download.locked ? null : _chooseQuality,
-          ),
-          deckListDivider(context, 2),
-          _row(
-            DeckIcons.folder,
-            '下载保存目录',
-            destination == null ? '未选择' : downloadDirectoryLabel(destination),
-            download.locked ? null : download.chooseDestination,
-          ),
-          if (download.error case final error?)
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Semantics(
-                liveRegion: true,
-                child: deckRowMeta(error, maxLines: 2),
+          _section('曲库', DeckIcons.library, [
+            _row(
+              DeckIcons.usb,
+              '选择音乐目录',
+              music.isEmpty ? '未选择' : music,
+              widget.onChooseMusic,
+            ),
+          ]),
+          const SizedBox(height: 12),
+          _section('下载', DeckIcons.download, [
+            _row(
+              DeckIcons.cloudPlaylist,
+              '音源',
+              download.loading ? '正在读取…' : download.source?.name ?? '未设置',
+              download.locked ? null : _editSource,
+            ),
+            _row(DeckIcons.library, '下载平台', '酷狗', null),
+            _row(
+              DeckIcons.nowPlaying,
+              '音质',
+              download.quality?.label ?? '自动',
+              download.locked ? null : _chooseQuality,
+            ),
+            _row(
+              DeckIcons.folder,
+              '下载保存目录',
+              destination == null ? '未选择' : downloadDirectoryLabel(destination),
+              download.locked ? null : download.chooseDestination,
+            ),
+            if (download.error case final error?)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Semantics(
+                  liveRegion: true,
+                  child: deckRowMeta(error, maxLines: 2),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 12),
+          _section('应用', Icons.info_outline, [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              minTileHeight: 48,
+              title: deckRowTitle('当前版本'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FutureBuilder<String?>(
+                    future: _version,
+                    builder: (context, snapshot) =>
+                        deckRowMeta(snapshot.data ?? '—'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => showAppUpdates(context),
+                    icon: const Icon(DeckIcons.update),
+                    label: const Text('检查更新'),
+                  ),
+                ],
               ),
             ),
-          const SizedBox(height: 10),
-          heading('应用', size: deckSectionSize),
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            minTileHeight: 48,
-            title: deckRowTitle('当前版本'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FutureBuilder<String?>(
-                  future: _version,
-                  builder: (context, snapshot) =>
-                      deckRowMeta(snapshot.data ?? '—'),
-                ),
-                TextButton.icon(
-                  onPressed: () => showAppUpdates(context),
-                  icon: const Icon(DeckIcons.update),
-                  label: const Text('检查更新'),
-                ),
-              ],
-            ),
-          ),
+          ]),
         ],
       );
     },

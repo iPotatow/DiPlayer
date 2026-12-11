@@ -130,28 +130,31 @@ void main() {
     await tester.pumpWidget(const DiPlayer());
     await tester.pump();
 
-    final rail = find.byKey(const ValueKey('car-navigation'));
-    final nav = tester.getRect(rail);
+    final navigation = find.byKey(const ValueKey('car-navigation'));
+    final nav = tester.getRect(navigation);
     expect(nav.top * 1.5, 84);
-    expect(nav.bottom * 1.5, 984);
+    expect(nav.height, 64);
+    expect(nav.bottom * 1.5, lessThan(984));
     final homeButton = find.descendant(
-      of: rail,
+      of: navigation,
       matching: find.byTooltip('首页'),
     );
     final settings = find.byTooltip('设置');
     expect(tester.getRect(homeButton).height, greaterThanOrEqualTo(48));
-    expect(tester.getCenter(homeButton).dx, closeTo(nav.center.dx, 1));
+    expect(tester.getCenter(homeButton).dy, closeTo(nav.center.dy, 1));
+    expect(tester.getCenter(homeButton).dx, lessThan(nav.center.dx));
+    expect(tester.getCenter(settings).dx, greaterThan(nav.center.dx));
     expect(tester.getRect(settings).bottom, lessThan(nav.bottom));
     expect(
-      find.descendant(of: rail, matching: find.byType(Text)),
-      findsNothing,
+      find.descendant(of: navigation, matching: find.text('DiPlayer')),
+      findsOneWidget,
     );
 
     expect(find.byTooltip('搜索本地音乐'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     expect(
-      find.descendant(of: rail, matching: find.byType(Icon)),
-      findsNWidgets(4),
+      find.descendant(of: navigation, matching: find.byType(Icon)),
+      findsNWidgets(5),
     );
     expect(find.byIcon(DeckIcons.home), findsOneWidget);
     expect(find.byIcon(DeckIcons.library), findsOneWidget);
@@ -163,7 +166,7 @@ void main() {
     final background = tester.widget<ColoredBox>(
       find.descendant(of: backdrop, matching: find.byType(ColoredBox)),
     );
-    expect(background.color, const Color(0xffebf1f9));
+    expect(background.color, paper);
 
     List<Rect> buttonRects() => [
       for (final label in ['首页', '曲库', '正在播放'])
@@ -173,24 +176,16 @@ void main() {
 
     final initialButtons = buttonRects();
     for (final button in initialButtons) {
-      expect(button.size, const Size.square(64));
+      expect(button.height, greaterThanOrEqualTo(48));
+      expect(button.center.dy, nav.center.dy);
     }
-    for (final icon in [
-      DeckIcons.home,
-      DeckIcons.library,
-      DeckIcons.nowPlaying,
-    ]) {
-      final tile = find
-          .ancestor(of: find.byIcon(icon), matching: find.byType(DecoratedBox))
-          .first;
-      expect(tester.getSize(tile), const Size.square(64));
-    }
+    expect(find.byTooltip('搜索'), findsOneWidget);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer();
     await mouse.moveTo(tester.getCenter(find.byTooltip('曲库')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('曲库'), findsNothing);
+    expect(find.text('曲库'), findsOneWidget);
     await mouse.removePointer();
     await tester.pump();
 
@@ -208,7 +203,7 @@ void main() {
           isNot(Colors.transparent),
         );
       }
-      expect(tester.getRect(rail), nav);
+      expect(tester.getRect(navigation), nav);
       expect(buttonRects(), initialButtons, reason: 'After selecting $label');
       expect(tester.takeException(), isNull);
     }
@@ -237,11 +232,12 @@ void main() {
         await tester.pumpWidget(const DiPlayer());
         await tester.pump();
 
-        final rail = find.byKey(const ValueKey('car-navigation'));
-        expect(tester.getRect(rail).top, 0);
+        final navigation = find.byKey(const ValueKey('car-navigation'));
+        expect(tester.getRect(navigation).top, 0);
+        expect(tester.getRect(navigation).height, 64);
         expect(
-          tester.getRect(rail).bottom * 1.5,
-          height == 900 ? height : height - padding.bottom,
+          tester.getRect(navigation).bottom * 1.5,
+          lessThan(height - padding.bottom),
         );
         expect(tester.takeException(), isNull);
       },
@@ -514,7 +510,7 @@ void main() {
           final nav = tester.getRect(
             find.byKey(const ValueKey('car-navigation')),
           );
-          expect(controls.left, nav.right + 32);
+          expect(controls.left, nav.left + 32);
           expect(controls.right * 1.5, 1920 - 32 * 1.5);
           expect(controls.bottom * 1.5, 984 - 14 * 1.5);
           expect(tester.getRect(transport), homePlayButton);
@@ -540,7 +536,7 @@ void main() {
           );
           expect(cover.right, lessThan(controls.right));
           expect(cover.bottom, lessThan(controls.top));
-          expect(find.text('正在播放'), findsNothing);
+          expect(find.text('正在播放'), findsOneWidget);
           expect(find.text('播放队列'), findsNothing);
           expect(playbackQueue.hitTestable(), findsOneWidget);
           await tester.tap(find.byType(Slider));

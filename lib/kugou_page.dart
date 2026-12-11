@@ -268,6 +268,7 @@ class _KugouPageState extends State<KugouPage> {
         : '${session.nickname}的酷狗歌单';
     return _KugouFrame(
       title: title,
+      source: session == null ? null : '酷狗音乐概念版 · 账号歌单',
       embedded: widget.onClose != null,
       onClose: widget.onClose,
       actions: [
@@ -330,6 +331,7 @@ class _KugouPageState extends State<KugouPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 510),
           child: ReliefPanel(
+            raised: false,
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -351,8 +353,12 @@ class _KugouPageState extends State<KugouPage> {
                 if (qr != null)
                   Container(
                     margin: const EdgeInsets.only(top: 14),
-                    color: Colors.white,
-                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border.all(color: surfaceOutline),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.all(12),
                     child: Image.memory(
                       qr,
                       width: 180,

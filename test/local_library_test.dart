@@ -145,10 +145,16 @@ void main() {
     await tester.pump();
     expect(find.text('U 盘已连接'), findsNothing);
     await host.library(label: drive);
-    final homeTitle = tester.getTopLeft(find.text('首页'));
+    final homeTitle = tester.getTopLeft(find.text('本地音乐'));
     final homePlaylists = find.byKey(const ValueKey('car-home-playlists'));
     expect(find.text('U 盘已连接'), findsOneWidget);
     expect(find.text(drive), findsNothing);
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.byTooltip('退出搜索'));
+    await tester.pumpAndSettle();
+    expect(homePlaylists, findsOneWidget);
     expect(
       find.descendant(of: homePlaylists, matching: find.byType(Divider)),
       findsOneWidget,
@@ -160,7 +166,7 @@ void main() {
 
     await tester.tap(find.byTooltip('曲库'));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('曲库')).dx, homeTitle.dx);
+    expect(tester.getTopLeft(find.text('本地曲库')).dx, homeTitle.dx);
     expect(find.text('U 盘已连接'), findsOneWidget);
     expect(find.text(drive), findsOneWidget);
     expect(find.byTooltip('刷新曲库'), findsOneWidget);
@@ -300,7 +306,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final field = find.byType(TextField);
-      final title = find.text('曲库');
+      final title = find.text('本地曲库');
       final playback = find.byKey(const ValueKey('car-playback-controls'));
       Finder result(String label) => find.widgetWithText(ListTile, label);
       expect(title, findsOneWidget);
@@ -413,8 +419,14 @@ void main() {
       expect(player.order, ['a', 'c', 'b']);
       player.toggleShuffle();
       expect(player.order.first, 'a');
-      player.removeFromQueue(c);
+      final beforeRemoval = List<String>.of(player.order);
+      final undo = player.removeFromQueue(c);
+      expect(player.order, isNot(contains(c.id)));
+      expect(undo?.call(), isTrue);
+      expect(player.order, beforeRemoval);
+      final staleUndo = player.removeFromQueue(c);
       player.toggleShuffle();
+      expect(staleUndo?.call(), isFalse);
       expect(player.order, ['a', 'b']);
       player.setRepeat(RepeatMode.one);
       await host.emit('ended', 'a');
@@ -547,8 +559,16 @@ void main() {
       expect(find.text('公路'), findsOneWidget);
       await tester.tap(find.byTooltip('返回歌单'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, '专辑'), findsNothing);
       expect(find.widgetWithText(TextButton, '歌手'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '专辑'));
+      await tester.pumpAndSettle();
+      final album = find.text('旧元数据专属名称');
+      expect(album, findsOneWidget);
+      await tester.tap(album);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('a')), findsOneWidget);
+      expect(find.byKey(const ValueKey('b')), findsOneWidget);
+      expect(find.byKey(const ValueKey('c')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

@@ -83,12 +83,13 @@ final class MacPlayer {
     let sidecar: URL?
     let title: String
     let artist: String
+    let album: String
     let duration: Int
     let folderPath: String
     let rootName: String
 
     var data: [String: Any] {
-      ["id": id, "title": title, "artist": artist, "ms": duration,
+      ["id": id, "title": title, "artist": artist, "album": album, "ms": duration,
        "file": url.lastPathComponent, "folder": folderPath.isEmpty ? rootName : folderPath,
        "folderPath": folderPath, "lyrics": sidecar != nil]
     }
@@ -317,6 +318,7 @@ final class MacPlayer {
       }
       let title = await tag(.commonIdentifierTitle)
       let artist = await tag(.commonIdentifierArtist)
+      let album = await tag(.commonIdentifierAlbumName)
       let duration = milliseconds((try? await metadata.load(.duration)) ?? .zero)
       let stem = url.deletingPathExtension()
       let id = SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -324,7 +326,7 @@ final class MacPlayer {
       let relative = parent.hasPrefix(rootPrefix) ? String(parent.dropFirst(rootPrefix.count)) : ""
       tracks.append(Track(id: id, url: url, sidecar: lyrics[stem.path.lowercased()],
         title: title.isEmpty ? stem.lastPathComponent : title, artist: artist,
-        duration: duration, folderPath: relative, rootName: root.lastPathComponent))
+        album: album, duration: duration, folderPath: relative, rootName: root.lastPathComponent))
       if tracks.count % 20 == 0 { progress(tracks.count) }
     }
     return tracks
