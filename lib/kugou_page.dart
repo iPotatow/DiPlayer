@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'deck_icons.dart';
 import 'kugou_playlist.dart';
 import 'relief_theme.dart';
+import 'settings_page.dart';
 
 String _errorMessage(Object error) => switch (error) {
   KugouException(:final message) => message,
@@ -81,9 +82,11 @@ class KugouPage extends StatefulWidget {
     super.key,
     this.createApi = KugouPlaylistApi.new,
     this.onClose,
+    this.downloadSettings,
   });
 
   final VoidCallback? onClose;
+  final DownloadSettings? downloadSettings;
 
   final KugouPlaylistApi Function() createApi;
 
@@ -235,6 +238,7 @@ class _KugouPageState extends State<KugouPage> {
       session: session,
       playlist: playlist,
       embedded: embedded,
+      downloadSettings: widget.downloadSettings,
     );
     Navigator.of(context).push<void>(
       embedded
@@ -397,8 +401,10 @@ class _KugouPlaylistDetail extends StatefulWidget {
     required this.session,
     required this.playlist,
     required this.embedded,
+    required this.downloadSettings,
   });
 
+  final DownloadSettings? downloadSettings;
   final KugouPlaylistApi api;
   final KugouSession session;
   final KugouPlaylist playlist;
@@ -415,7 +421,13 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   String? _destination;
   KugouDownloadQuality? _preferredQuality;
   LxDownloadSource? _source;
-  bool _sourceBusy = true;
+  bool _loadingSource = true;
+  String? _knownDestination;
+  LxDownloadSource? _knownSource;
+
+  LxDownloadSource? get _downloadSource =>
+      widget.downloadSettings?.source ?? _source;
+  bool get _sourceBusy => widget.downloadSettings?.loading ?? _loadingSource;
   bool _busy = false, _batch = false, _stop = false;
   String? _active, _message;
 
@@ -431,78 +443,60 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       .firstOrNull;
 
   KugouDownloadQuality? get _supportedPreference {
-    final preferred = _preferredQuality;
-    return _source?.qualities.contains(preferred) == true ? preferred : null;
+    final preferred = widget.downloadSettings?.quality ?? _preferredQuality;
+    return _downloadSource?.qualities.contains(preferred) == true
+        ? preferred
+        : null;
   }
 
   KugouDownloadQuality get _quality =>
       _supportedPreference ??
-      _highestQuality(_source?.qualities ?? const []) ??
+      _highestQuality(_downloadSource?.qualities ?? const []) ??
       KugouDownloadQuality.lossless;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadSource());
+    final settings = widget.downloadSettings;
+    if (settings == null) {
+      unawaited(_loadSource());
+    } else {
+      _knownDestination = settings.destination;
+      _knownSource = settings.source;
+      settings.addListener(_settingsChanged);
+      unawaited(settings.initialize());
+    }
+  }
+
+  void _settingsChanged() {
+    final settings = widget.downloadSettings!;
+    setState(() {
+      if (_knownSource != null && _knownSource != settings.source ||
+          _knownDestination != null &&
+              _knownDestination != settings.destination) {
+        _status.clear();
+        _failures.clear();
+      }
+      _knownSource = settings.source;
+      _knownDestination = settings.destination;
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.downloadSettings?.removeListener(_settingsChanged);
+    super.dispose();
   }
 
   Future<void> _editSourceUrl() async {
-    final form = GlobalKey<FormState>();
-    var value = _source?.url ?? '';
-    final url = await showDialog<String>(
-      context: context,
-      builder: (context) {
-        void submit() {
-          if (form.currentState!.validate()) {
-            Navigator.of(context).pop(value.trim());
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('音源链接'),
-          content: Form(
-            key: form,
-            child: TextFormField(
-              initialValue: value,
-              decoration: const InputDecoration(
-                labelText: 'HTTPS 链接',
-              ).withoutAndroidHover(context),
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.done,
-              autocorrect: false,
-              onChanged: (text) => value = text,
-              onFieldSubmitted: (_) => submit(),
-              validator: (text) {
-                final address = text?.trim() ?? '';
-                final uri = Uri.tryParse(address);
-                if (!address.startsWith('https://') ||
-                    address.length > 2048 ||
-                    uri == null ||
-                    uri.host.isEmpty ||
-                    uri.userInfo.isNotEmpty) {
-                  return '请输入有效的 HTTPS 音源链接';
-                }
-                return null;
-              },
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
-            ),
-            FilledButton(onPressed: submit, child: const Text('保存')),
-          ],
-        );
-      },
-    );
+    final url = await showDownloadSourceEditor(context, _source?.url);
     if (mounted && url != null) await _loadSource(url: url);
   }
 
   Future<void> _loadSource({String? url}) async {
     if (url != null) {
       setState(() {
-        _sourceBusy = true;
+        _loadingSource = true;
         _message = null;
       });
     }
@@ -519,7 +513,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     } on Exception catch (error) {
       if (mounted) setState(() => _message = _errorMessage(error));
     } finally {
-      if (mounted) setState(() => _sourceBusy = false);
+      if (mounted) setState(() => _loadingSource = false);
     }
   }
 
@@ -527,16 +521,9 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       widget.api.songs(widget.session, widget.playlist, page);
 
   String get _target {
-    final destination = _destination;
+    final destination = widget.downloadSettings?.destination ?? _destination;
     if (destination == null) return 'U 盘 / ${widget.playlist.name}';
-    // Android tree URIs end in storage-id:directory; providers may use opaque IDs.
-    final segments = Uri.tryParse(destination)?.pathSegments ?? [];
-    final name = segments.isEmpty ? '' : segments.last;
-    final separator = name.indexOf(':');
-    if (separator < 0 || separator + 1 == name.length) {
-      return 'U 盘 / ${widget.playlist.name}';
-    }
-    return 'U 盘 / ${name.substring(separator + 1)} / ${widget.playlist.name}';
+    return '${downloadDirectoryLabel(destination)} / ${widget.playlist.name}';
   }
 
   Future<void> _showFailures() async {
@@ -587,7 +574,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         constraints: const BoxConstraints(minWidth: 380, maxWidth: 560),
         content: Text(
           '音质　${_supportedPreference == null ? '每首最高可用' : _quality.label}\n目标　$_target'
-          '${_destination == null ? '\n首次下载时会打开系统目录选择器。' : ''}',
+          '${(widget.downloadSettings?.destination ?? _destination) == null ? '\n首次下载时会打开系统目录选择器。' : ''}',
           style: const TextStyle(fontSize: 17, height: 1.55),
         ),
         actions: [
@@ -606,7 +593,9 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   }
 
   Future<void> _download({KugouSong? single}) async {
-    if (_busy || _sourceBusy || _source == null) return;
+    if (_busy || _sourceBusy || _downloadSource == null) return;
+    final settings = widget.downloadSettings;
+    if (settings != null && !settings.beginDownload()) return;
     final quality = _quality;
     final automatic = _supportedPreference == null;
     setState(() {
@@ -636,6 +625,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         return;
       }
       destination = await widget.api.downloadDestination();
+      if (destination != null) settings?.rememberDestination(destination);
       if (destination == null || !mounted || _stop) return;
       setState(() => _destination = destination);
       if (single == null) failures.clear();
@@ -702,6 +692,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           error ??= '歌曲已保存，请手动刷新曲库。';
         }
       }
+      settings?.finishDownload();
       if (mounted) {
         setState(() {
           _active = null;
@@ -730,43 +721,50 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   @override
   Widget build(BuildContext context) {
     final hasFailures = _failures[_quality]?.isNotEmpty ?? false;
-    final canDownload = !_busy && !_sourceBusy && _source != null;
+    final canDownload =
+        !_busy &&
+        !_sourceBusy &&
+        widget.downloadSettings?.locked != true &&
+        _downloadSource != null;
     final settings = [
-      OutlinedButton(
-        onPressed: _busy || _sourceBusy ? null : _editSourceUrl,
-        child: Text(_source == null ? '设置音源链接' : '更换音源'),
-      ),
-      PopupMenuButton<KugouDownloadQuality>(
-        tooltip: '下载音质',
-        enabled: canDownload,
-        initialValue: _quality,
-        onSelected: (quality) => setState(() => _preferredQuality = quality),
-        itemBuilder: (_) => [
-          for (final quality in _source?.qualities ?? <KugouDownloadQuality>[])
-            PopupMenuItem(value: quality, child: Text(quality.label)),
-        ],
-        child: Container(
-          constraints: const BoxConstraints(minHeight: deckActionSize),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            border: Border.all(color: line),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _quality.label,
-                style: deckActionStyle.copyWith(
-                  color: canDownload ? ink : muted,
+      if (widget.downloadSettings == null) ...[
+        OutlinedButton(
+          onPressed: _busy || _sourceBusy ? null : _editSourceUrl,
+          child: Text(_source == null ? '设置音源链接' : '更换音源'),
+        ),
+        PopupMenuButton<KugouDownloadQuality>(
+          tooltip: '下载音质',
+          enabled: canDownload,
+          initialValue: _quality,
+          onSelected: (quality) => setState(() => _preferredQuality = quality),
+          itemBuilder: (_) => [
+            for (final quality
+                in _source?.qualities ?? <KugouDownloadQuality>[])
+              PopupMenuItem(value: quality, child: Text(quality.label)),
+          ],
+          child: Container(
+            constraints: const BoxConstraints(minHeight: deckActionSize),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              border: Border.all(color: line),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _quality.label,
+                  style: deckActionStyle.copyWith(
+                    color: canDownload ? ink : muted,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(DeckIcons.down, size: 20),
-            ],
+                const SizedBox(width: 8),
+                const Icon(DeckIcons.down, size: 20),
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     ];
     final inlineSettings =
         widget.embedded && MediaQuery.sizeOf(context).width >= 1000;
@@ -778,7 +776,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         canGoBack: !_busy,
         source: _sourceBusy
             ? '酷狗 · 正在准备音源…'
-            : '酷狗 · ${_source?.name ?? '未设置音源'} · 保存到 $_target',
+            : '酷狗 · ${_downloadSource?.name ?? '未设置音源'} · 保存到 $_target',
         actions: inlineSettings ? settings : const [],
         primary: FilledButton.icon(
           onPressed: canDownload ? _confirmBatch : null,
@@ -788,7 +786,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!inlineSettings)
+            if (settings.isNotEmpty && !inlineSettings)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Wrap(

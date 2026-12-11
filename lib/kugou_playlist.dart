@@ -184,6 +184,22 @@ class KugouPlaylistApi {
   Future<String?> downloadDestination() =>
       _offline.invokeMethod<String>('destination');
 
+  Future<String?> selectedDownloadDestination() =>
+      _offline.invokeMethod<String>('selectedDestination');
+
+  Future<String?> chooseDownloadDestination() =>
+      _offline.invokeMethod<String>('chooseDestination');
+
+  Future<KugouDownloadQuality?> downloadQualityPreference() async {
+    final id = await _offline.invokeMethod<String>('qualityPreference');
+    return KugouDownloadQuality.values
+        .where((item) => item.id == id)
+        .firstOrNull;
+  }
+
+  Future<void> setDownloadQualityPreference(KugouDownloadQuality? quality) =>
+      _offline.invokeMethod<void>('setQualityPreference', quality?.id);
+
   Future<void> refreshDownloads(String destination) =>
       _offline.invokeMethod<void>('refresh', destination);
 

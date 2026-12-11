@@ -10,6 +10,7 @@ final class MacServices {
     kSecAttrAccount as String: "kugou-session",
   ]
   private static let destinationKey = "kugou.downloadFolder"
+  private static let qualityKey = "kugou.downloadQuality"
   private let files = FileManager.default
   private let worker = DispatchQueue(label: "com.diplayer.downloads")
   private weak var window: NSWindow?
@@ -98,15 +99,15 @@ final class MacServices {
     } catch { result(flutterError("updates", "无法准备 macOS 更新。")) }
   }
 
-  private func chooseDestination(_ result: @escaping FlutterResult) {
+  private func chooseDestination(_ result: @escaping FlutterResult, choose: Bool = false) {
     if downloadFolder == nil { downloadFolder = MusicFolder.restore(Self.destinationKey) }
-    if let folder = downloadFolder, folder.isAvailable, files.isWritableFile(atPath: folder.url.path) {
+    if !choose, let folder = downloadFolder, folder.isAvailable, files.isWritableFile(atPath: folder.url.path) {
       result(folder.url.path)
       return
     }
     guard !choosing else { result(flutterError("usb_picker", "请完成当前的目录选择。")); return }
     choosing = true
-    MusicFolder.choose(window: window, startingAt: player.folder?.url) { [weak self] folder in
+    MusicFolder.choose(window: window, startingAt: downloadFolder?.url ?? player.folder?.url) { [weak self] folder in
       guard let self else { result(nil); return }
       self.choosing = false
       guard let folder else { result(nil); return }
@@ -123,6 +124,15 @@ final class MacServices {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
     case "destination": chooseDestination(result)
+    case "chooseDestination": chooseDestination(result, choose: true)
+    case "selectedDestination":
+      if downloadFolder == nil { downloadFolder = MusicFolder.restore(Self.destinationKey) }
+      result(downloadFolder?.url.path)
+    case "qualityPreference":
+      result(UserDefaults.standard.string(forKey: Self.qualityKey))
+    case "setQualityPreference":
+      UserDefaults.standard.set(call.arguments as? String, forKey: Self.qualityKey)
+      result(nil)
     case "refresh":
       if let path = call.arguments as? String, path == downloadFolder?.url.path,
         let root = player.folder?.url.path, path == root || path.hasPrefix(root + "/") {

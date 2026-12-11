@@ -10,7 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Opens updates without a read token on the empty 1080p car home', (
+  testWidgets('Opens updates from settings on the empty 1080p car home', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1080);
@@ -32,6 +32,9 @@ void main() {
 
     await tester.pumpWidget(const DiPlayer());
     await tester.pump();
+    expect(find.text('检查更新'), findsNothing);
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('检查更新'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -39,9 +42,78 @@ void main() {
     expect(find.text('当前版本 0.0.2'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('更新口令'), findsNothing);
-    expect(calls, ['current']);
+    expect(calls, ['current', 'current']);
     await tester.tap(find.text('关闭'));
     await tester.pump();
+  });
+
+  testWidgets('Settings uses separate music and download directory pickers', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const download = MethodChannel('diplayer/kugou-download');
+    const source = MethodChannel('diplayer/lx-source');
+    final playerCalls = <String>[];
+    final downloadCalls = <String>[];
+    String? quality;
+    String? directory;
+    messenger.setMockMethodCallHandler(Player.channel, (call) async {
+      playerCalls.add(call.method);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(source, (_) async => {
+      'name': '测试音源',
+      'qualities': ['128k', '320k'],
+    });
+    messenger.setMockMethodCallHandler(download, (call) async {
+      downloadCalls.add(call.method);
+      return switch (call.method) {
+        'qualityPreference' => quality,
+        'setQualityPreference' => quality = call.arguments as String?,
+        'selectedDestination' => directory,
+        'chooseDestination' => directory = 'content://test/tree/USB%3ADownloads',
+        _ => null,
+      };
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(Player.channel, null);
+      messenger.setMockMethodCallHandler(source, null);
+      messenger.setMockMethodCallHandler(download, null);
+    });
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试音源'), findsOneWidget);
+    expect(downloadCalls, isNot(contains('destination')));
+    expect(downloadCalls, isNot(contains('chooseDestination')));
+
+    await tester.tap(find.text('选择音乐目录'));
+    await tester.pumpAndSettle();
+    expect(playerCalls, contains('pick'));
+    await tester.tap(find.text('下载保存目录'));
+    await tester.pumpAndSettle();
+    expect(downloadCalls, contains('chooseDestination'));
+    expect(find.text('USB / Downloads'), findsOneWidget);
+
+    await tester.tap(find.text('音质'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('320 kbps'));
+    await tester.pumpAndSettle();
+    expect(quality, '320');
+    expect(find.text('320 kbps'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('320 kbps'), findsOneWidget);
+    expect(find.text('USB / Downloads'), findsOneWidget);
   });
 
   testWidgets('Car navigation stays inside the system bar insets', (
@@ -66,10 +138,10 @@ void main() {
       of: rail,
       matching: find.byTooltip('首页'),
     );
-    final picker = find.byKey(const ValueKey('car-music-directory'));
+    final settings = find.byTooltip('设置');
     expect(tester.getRect(homeButton).height, greaterThanOrEqualTo(48));
     expect(tester.getCenter(homeButton).dx, closeTo(nav.center.dx, 1));
-    expect(tester.getRect(picker).bottom, lessThan(nav.bottom));
+    expect(tester.getRect(settings).bottom, lessThan(nav.bottom));
     expect(
       find.descendant(of: rail, matching: find.byType(Text)),
       findsNothing,
@@ -96,7 +168,7 @@ void main() {
     List<Rect> buttonRects() => [
       for (final label in ['首页', '曲库', '正在播放'])
         tester.getRect(find.byTooltip(label)),
-      tester.getRect(picker),
+      tester.getRect(settings),
     ];
 
     final initialButtons = buttonRects();

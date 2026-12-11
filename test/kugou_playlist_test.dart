@@ -84,6 +84,13 @@ void main() {
     await tester.tap(pause);
     await tester.pump();
     expect(calls.where((call) => call.method == 'toggle'), hasLength(1));
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('检查更新').hitTestable(), findsOneWidget);
+    expect(tester.getRect(pause), before);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('扫码登录'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

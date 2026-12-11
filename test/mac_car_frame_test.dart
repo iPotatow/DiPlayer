@@ -23,6 +23,8 @@ void main() {
       await tester.pump();
       final navigation = find.byKey(const ValueKey('car-navigation'));
       final androidNavigation = tester.getRect(navigation);
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
       final androidUpdate = tester.getRect(find.text('检查更新'));
       expect(find.byType(MacCarFrame), findsNothing);
 
@@ -34,6 +36,8 @@ void main() {
         await tester.pump();
         expect(find.byType(MacCarFrame), findsOneWidget);
         expect(tester.getRect(navigation), androidNavigation);
+        await tester.tap(find.byTooltip('设置'));
+        await tester.pumpAndSettle();
         expect(tester.getRect(find.text('检查更新')), androidUpdate);
         await tester.tap(find.byTooltip('曲库'));
         await tester.pumpAndSettle();

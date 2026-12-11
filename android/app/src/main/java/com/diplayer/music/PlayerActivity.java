@@ -32,6 +32,7 @@ public class PlayerActivity extends FlutterActivity {
     private static final int PICK_LIBRARY = 1;
     private static final int PICK_DOWNLOAD_USB = 2;
     private static final String DOWNLOAD_TREE = "kugouUsbTree";
+    private static final String DOWNLOAD_QUALITY = "kugouDownloadQuality";
     private static final int CAR_DISPLAY_WIDTH = 1920;
     private static final int CAR_DISPLAY_HEIGHT = 1080;
     private static final int CAR_STATUS_BAR = 84;
@@ -456,8 +457,21 @@ public class PlayerActivity extends FlutterActivity {
                     Object response;
                     switch (call.method) {
                         case "destination":
-                            resolveDownloadDestination(result);
+                            resolveDownloadDestination(result, false);
                             return;
+                        case "chooseDestination":
+                            resolveDownloadDestination(result, true);
+                            return;
+                        case "selectedDestination":
+                            response = prefs.getString(DOWNLOAD_TREE, null);
+                            break;
+                        case "qualityPreference":
+                            response = prefs.getString(DOWNLOAD_QUALITY, null);
+                            break;
+                        case "setQualityPreference":
+                            prefs.edit().putString(DOWNLOAD_QUALITY, call.arguments()).apply();
+                            response = null;
+                            break;
                         case "directory":
                             response = KugouUsbStorage.staging(this).getAbsolutePath();
                             break;
@@ -510,9 +524,9 @@ public class PlayerActivity extends FlutterActivity {
         return Uri.parse(destination);
     }
 
-    private void resolveDownloadDestination(MethodChannel.Result result) {
+    private void resolveDownloadDestination(MethodChannel.Result result, boolean choose) {
         String destination = prefs.getString(DOWNLOAD_TREE, "");
-        boolean writable = !destination.isEmpty()
+        boolean writable = !choose && !destination.isEmpty()
                 && KugouUsbStorage.isWritable(getContentResolver(), Uri.parse(destination));
         runOnUiThread(() -> {
             if (isDestroyed()) return;
@@ -530,9 +544,9 @@ public class PlayerActivity extends FlutterActivity {
                         .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                String libraryTree = prefs.getString("tree", "");
-                if (!libraryTree.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(libraryTree));
+                String initialTree = destination.isEmpty() ? prefs.getString("tree", "") : destination;
+                if (!initialTree.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(initialTree));
                 }
                 startActivityForResult(picker, PICK_DOWNLOAD_USB);
             } catch (ActivityNotFoundException error) {

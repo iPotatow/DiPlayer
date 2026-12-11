@@ -6,12 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
-import 'app_updates.dart';
 import 'deck_icons.dart';
 import 'kugou_page.dart';
+import 'kugou_playlist.dart';
 import 'mac_car_frame.dart';
 import 'player.dart';
 import 'relief_theme.dart';
+import 'settings_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -161,7 +162,7 @@ class DiPlayer extends StatelessWidget {
   );
 }
 
-enum Page { home, library, playing }
+enum Page { home, library, playing, settings }
 
 enum TrackAction { next, append, favorite, playlist, remove }
 
@@ -186,9 +187,11 @@ class _DeckState extends State<Deck>
   static const carMinWidth = 900.0;
   static const carRailWidth = 110.0;
   final player = Player();
+  late final downloadSettings = DownloadSettings(KugouPlaylistApi());
   late final AnimationController drawer;
   Page page = Page.home;
   Page playbackOrigin = Page.home;
+  Page settingsOrigin = Page.home;
   LibraryTab libraryTab = LibraryTab.playlists;
   String? selectedGroup;
   final librarySearch = TextEditingController();
@@ -226,7 +229,10 @@ class _DeckState extends State<Deck>
   void _update() {
     setState(() {
       final failed = player.error != null;
-      if (failed && !scanFailed && player.tracks.isEmpty) {
+      if (failed &&
+          !scanFailed &&
+          player.tracks.isEmpty &&
+          page != Page.settings) {
         page = Page.library;
         selectedGroup = null;
       }
@@ -261,6 +267,7 @@ class _DeckState extends State<Deck>
     drawer.dispose();
     librarySearch.dispose();
     librarySearchFocus.dispose();
+    downloadSettings.dispose();
     super.dispose();
   }
 
@@ -269,7 +276,12 @@ class _DeckState extends State<Deck>
     librarySearchFocus.unfocus();
     setState(() {
       reorderingPlaylist = false;
-      if (next == Page.playing && page != Page.playing) playbackOrigin = page;
+      if (next == Page.playing &&
+          page != Page.playing &&
+          (page != Page.settings || settingsOrigin != Page.playing)) {
+        playbackOrigin = page;
+      }
+      if (next == Page.settings && page != Page.settings) settingsOrigin = page;
       if (next == Page.library && page == Page.library) kugouVisible = false;
       page = next;
       if (tab != null) {
@@ -327,6 +339,8 @@ class _DeckState extends State<Deck>
       setQueue(false);
     } else if (showingKugou) {
       unawaited(backFromKugou());
+    } else if (page == Page.settings) {
+      navigate(settingsOrigin);
     } else if (page == Page.playing) {
       navigate(playbackOrigin);
     } else if (page == Page.library && selectedGroup != null) {
@@ -426,6 +440,7 @@ class _DeckState extends State<Deck>
                                       key: ValueKey(page),
                                       child: switch (page) {
                                         Page.home => home(),
+                                        Page.settings => settingsPage(),
                                         Page.library => library(),
                                         Page.playing =>
                                           current == null
@@ -530,6 +545,7 @@ class _DeckState extends State<Deck>
                                       key: ValueKey(page),
                                       child: switch (page) {
                                         Page.home => wideHome(current),
+                                        Page.settings => settingsPage(),
                                         Page.library => DeckPage(
                                           maxWidth: panelWidth,
                                           padding: EdgeInsets.fromLTRB(
@@ -565,6 +581,8 @@ class _DeckState extends State<Deck>
                                               MaterialPageRoute<void>(
                                                 builder: (_) => KugouPage(
                                                   onClose: closeKugou,
+                                                  downloadSettings:
+                                                      downloadSettings,
                                                 ),
                                               ),
                                         ),
@@ -632,6 +650,34 @@ class _DeckState extends State<Deck>
       padding: EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     );
+    Widget destinationButton(Page destination, String label, IconData icon) {
+      final active = page == destination;
+      return IconButton(
+        key: ValueKey(('car-navigation', destination)),
+        tooltip: label,
+        isSelected: active,
+        onPressed: () => navigate(destination),
+        style: buttonStyle,
+        icon: DecoratedBox(
+          decoration: active
+              ? BoxDecoration(
+                  color: selected,
+                  border: Border.all(color: surfaceOutline),
+                  borderRadius: BorderRadius.circular(14),
+                )
+              : relief(14),
+          child: SizedBox.square(
+            dimension: buttonSize,
+            child: Icon(
+              icon,
+              color: active ? accentInk : ink,
+              size: carNavIconSize,
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       key: const ValueKey('car-navigation'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -644,63 +690,32 @@ class _DeckState extends State<Deck>
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (_, index) {
                 final (destination, label, icon) = destinations[index];
-                final active = page == destination;
                 return Center(
-                  child: IconButton(
-                    key: ValueKey(('car-navigation', destination)),
-                    tooltip: label,
-                    isSelected: active,
-                    onPressed: () => navigate(destination),
-                    style: buttonStyle,
-                    icon: DecoratedBox(
-                      decoration: active
-                          ? BoxDecoration(
-                              color: selected,
-                              border: Border.all(color: surfaceOutline),
-                              borderRadius: BorderRadius.circular(14),
-                            )
-                          : relief(14),
-                      child: SizedBox.square(
-                        dimension: buttonSize,
-                        child: Icon(
-                          icon,
-                          color: active ? accentInk : ink,
-                          size: carNavIconSize,
-                        ),
-                      ),
-                    ),
-                  ),
+                  child: destinationButton(destination, label, icon),
                 );
               },
             ),
           ),
-          IconButton(
-            key: const ValueKey('car-music-directory'),
-            tooltip: '选择音乐目录',
-            onPressed: () => player.send('pick'),
-            style: buttonStyle,
-            icon: const Icon(DeckIcons.usb, size: carNavIconSize),
-          ),
+          destinationButton(Page.settings, '设置', Icons.settings_outlined),
         ],
       ),
     );
   }
 
-  Widget updateButton() => TextButton.icon(
-    onPressed: () => showAppUpdates(context),
-    icon: const Icon(DeckIcons.update),
-    label: const Text('检查更新'),
+  Widget settingsPage() => SettingsPage(
+    download: downloadSettings,
+    musicDirectory: player.source,
+    onChooseMusic: () => player.send('pick'),
   );
 
-  Widget wideHomeHeader() => Row(
-    children: [
-      Expanded(child: heading('首页', size: deckTitleSize)),
-      if (player.source.isNotEmpty) ...[
-        Flexible(child: librarySourceStatus()),
-        const SizedBox(width: 12),
+  Widget wideHomeHeader() => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: deckActionSize),
+    child: Row(
+      children: [
+        Expanded(child: heading('首页', size: deckTitleSize)),
+        if (player.source.isNotEmpty) Flexible(child: librarySourceStatus()),
       ],
-      updateButton(),
-    ],
+    ),
   );
 
   Widget wideHome(Track? current) {
@@ -1103,6 +1118,7 @@ class _DeckState extends State<Deck>
   Widget topBar(double width) {
     final backLabel = switch (playbackOrigin) {
       Page.library => selectedGroup ?? '曲库',
+      Page.settings => '设置',
       _ => '首页',
     };
     final returnButton = TextButton.icon(
@@ -1128,10 +1144,17 @@ class _DeckState extends State<Deck>
       onSelected: navigate,
       width: width,
     );
-    final pick = OutlinedButton.icon(
-      onPressed: () => player.send('pick'),
-      icon: const Icon(DeckIcons.usb, size: 22),
-      label: const Text('选择音乐目录', style: TextStyle(fontSize: 17)),
+    final settings = IconButton.outlined(
+      tooltip: '设置',
+      isSelected: page == Page.settings,
+      onPressed: () => navigate(Page.settings),
+      icon: const Icon(Icons.settings_outlined),
+      style: page == Page.settings
+          ? IconButton.styleFrom(
+              backgroundColor: selected,
+              foregroundColor: accentInk,
+            )
+          : null,
     );
     return Padding(
       padding: EdgeInsets.fromLTRB(edge(width), 1, edge(width), 3),
@@ -1145,11 +1168,7 @@ class _DeckState extends State<Deck>
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.outlined(
-                  tooltip: '选择音乐目录',
-                  onPressed: () => player.send('pick'),
-                  icon: const Icon(DeckIcons.usb),
-                ),
+                settings,
               ],
             )
           : SizedBox(
@@ -1159,7 +1178,7 @@ class _DeckState extends State<Deck>
                   if (page == Page.playing) returnButton,
                   navigation,
                   const Spacer(),
-                  pick,
+                  settings,
                 ],
               ),
             ),
@@ -1280,8 +1299,9 @@ class _DeckState extends State<Deck>
                 runSpacing: 8,
                 children: [
                   FilledButton(
-                    onPressed: () =>
-                        player.send(retry || error != null ? 'scan' : 'pick'),
+                    onPressed: retry || error != null
+                        ? () => player.send('scan')
+                        : () => navigate(Page.settings),
                     child: Text(
                       error != null
                           ? player.source.isNotEmpty && !player.available
@@ -1294,7 +1314,7 @@ class _DeckState extends State<Deck>
                   ),
                   if (retry || error != null)
                     OutlinedButton(
-                      onPressed: () => player.send('pick'),
+                      onPressed: () => navigate(Page.settings),
                       child: const Text('重新选择目录'),
                     ),
                 ],
@@ -1612,7 +1632,10 @@ class _DeckState extends State<Deck>
                 OutlinedButton.icon(
                   onPressed: panelWidth == null
                       ? () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(builder: (_) => const KugouPage()),
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                KugouPage(downloadSettings: downloadSettings),
+                          ),
                         )
                       : openKugou,
                   icon: const Icon(DeckIcons.cloudPlaylist),

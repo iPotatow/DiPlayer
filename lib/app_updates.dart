@@ -42,6 +42,9 @@ class _Release {
   final String sha256;
 }
 
+Future<Map<String, dynamic>?> installedAppVersion() =>
+    _channel.invokeMapMethod<String, dynamic>('current');
+
 Future<void> showAppUpdates(BuildContext context) => showDialog<void>(
   context: context,
   barrierDismissible: false,
@@ -122,9 +125,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     });
     final client = _startRequest();
     try {
-      final installed = await _channel.invokeMapMethod<String, dynamic>(
-        'current',
-      );
+      final installed = await installedAppVersion();
       if (!mounted) return;
       final currentName = installed!['versionName'] as String;
       final currentCode = installed['versionCode'] as int;
