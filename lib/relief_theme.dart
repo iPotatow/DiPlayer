@@ -8,19 +8,18 @@ const carRail = BoxDecoration(
   border: Border(right: BorderSide(color: surfaceOutline)),
 );
 
-const accent = Color(0xff7e3ae4);
-const accentInk = Color(0xff652bc4);
-const playbackBlue = Color(0xff33608d);
-const playbackBlueSurface = Color(0xffc8e0f4);
-const cyanInk = Color(0xff087481);
+// Motrix's light-theme download color and its DiPlayer contrast variants.
+const accent = Color(0xff16bbe9);
+const accentInk = Color(0xff08687e);
+const accentSurface = Color(0xffc6eff9);
 const surface = Color(0xfffbfbfe);
 const reliefSurface = Color(0xfff0eff8);
 const reliefShadow = Color(0x29495069);
 const ink = Color(0xff1c1e26);
 const muted = Color(0xff555a71);
 const accentOutline = accentInk;
-const selected = Color(0xffede0fb);
-const highlight = Color(0xfff1eafa);
+const selected = Color(0xffd6f3fa);
+const highlight = Color(0xffe6f8fc);
 const line = Color(0xffd9d5e4);
 const surfaceOutline = Color(0xffdfd9e9);
 const carPageGutter = 32.0;
@@ -229,6 +228,8 @@ Widget deckRowTitle(String label) => Text(
   overflow: TextOverflow.ellipsis,
   style: const TextStyle(color: ink, fontSize: 19, fontWeight: FontWeight.w600),
 );
+
+String deckTrackCount(int count) => '$count 首';
 
 Widget deckRowMeta(String label, {int maxLines = 1}) => Text(
   label,

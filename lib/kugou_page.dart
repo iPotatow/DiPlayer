@@ -296,7 +296,7 @@ class _KugouPageState extends State<KugouPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (playlist.count case final count?)
-                              deckRowMeta('$count 首'),
+                              deckRowMeta(deckTrackCount(count)),
                             const SizedBox(width: 12),
                             const Icon(DeckIcons.chevron),
                           ],
@@ -957,38 +957,38 @@ class _PagedListState<T> extends State<_PagedList<T>> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: () => _load(refresh: true),
-    child: ListView.separated(
-      separatorBuilder: deckListDivider,
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      itemCount: _items.length + 1,
-      itemBuilder: (context, index) {
-        if (index < _items.length) return widget.tile(_items[index]);
-        if (_busy) {
-          return const Padding(
-            padding: EdgeInsets.all(20),
-            child: Center(child: CircularProgressIndicator()),
+  Widget build(BuildContext context) {
+    final error = _error;
+    final showFooter = _busy || error != null || _hasMore || _items.isEmpty;
+    return RefreshIndicator(
+      onRefresh: () => _load(refresh: true),
+      child: ListView.separated(
+        separatorBuilder: deckListDivider,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        itemCount: _items.length + (showFooter ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index < _items.length) return widget.tile(_items[index]);
+          if (_busy) {
+            return const Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (error != null || _items.isEmpty && !_hasMore) {
+            return DeckStatus(
+              message: error ?? widget.empty,
+              action: TextButton(
+                onPressed: () => _load(refresh: error == null || _retryRefresh),
+                child: Text(error == null ? '刷新' : '重试'),
+              ),
+            );
+          }
+          return Center(
+            child: TextButton(onPressed: _load, child: const Text('加载更多')),
           );
-        }
-        final error = _error;
-        if (error == null && !_hasMore && _items.isNotEmpty) {
-          return const SizedBox.shrink();
-        }
-        if (error != null || _items.isEmpty && !_hasMore) {
-          return DeckStatus(
-            message: error ?? widget.empty,
-            action: TextButton(
-              onPressed: () => _load(refresh: error == null || _retryRefresh),
-              child: Text(error == null ? '刷新' : '重试'),
-            ),
-          );
-        }
-        return Center(
-          child: TextButton(onPressed: _load, child: const Text('加载更多')),
-        );
-      },
-    ),
-  );
+        },
+      ),
+    );
+  }
 }

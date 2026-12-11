@@ -353,7 +353,7 @@ void main() {
             ),
           );
           final overlay = play.style!.overlayColor!;
-          expect(play.style!.backgroundColor!.resolve({}), playbackBlueSurface);
+          expect(play.style!.backgroundColor!.resolve({}), accentSurface);
           expect(play.style!.backgroundBuilder, isNull);
           expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
           final queueOverlay = tester
@@ -376,15 +376,15 @@ void main() {
           );
           expect(play.style!.splashFactory, NoSplash.splashFactory);
           final iconColor = play.style!.foregroundColor!;
-          expect(iconColor.resolve({}), playbackBlue);
+          expect(iconColor.resolve({}), accentInk);
           expect(iconColor.resolve({WidgetState.pressed}), ink);
           expect(play.icon, isA<Icon>());
           final seekFinder = find.byType(Slider);
           final seek = tester.widget<Slider>(seekFinder);
           final seekTheme = SliderTheme.of(tester.element(seekFinder));
           expect(seekTheme.trackShape, isA<RoundedRectSliderTrackShape>());
-          expect(seekTheme.activeTrackColor, playbackBlue);
-          expect(seekTheme.thumbColor, playbackBlue);
+          expect(seekTheme.activeTrackColor, const Color(0xff16bbe9));
+          expect(seekTheme.thumbColor, accentInk);
           expect(
             seek.overlayColor!.resolve({WidgetState.hovered}),
             Colors.transparent,
@@ -547,7 +547,7 @@ void main() {
               .hitTestable(),
         );
         await tester.pumpAndSettle();
-        expect(find.text('3 首歌曲').hitTestable(), findsOneWidget);
+        expect(find.text('3 首').hitTestable(), findsOneWidget);
         expect(find.byKey(const ValueKey('d')).hitTestable(), findsNothing);
         await tester.tap(find.text('全部播放').hitTestable());
         await tester.pumpAndSettle();

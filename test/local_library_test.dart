@@ -82,11 +82,12 @@ class FakePlayerHost {
     bool cached = false,
     bool sameSource = false,
     bool available = true,
+    String label = 'U 盘',
     List<Map<String, Object>> tracks = songs,
   }) => emit(
     'library',
     jsonEncode({
-      'label': 'U 盘',
+      'label': label,
       'demo': false,
       'cached': cached,
       'sameSource': sameSource,
@@ -130,6 +131,59 @@ void main() {
       expect(tester.getRect(slider), initial);
     });
   }
+
+  testWidgets('Car home and library share source status and playlist counts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    addTearDown(tester.view.reset);
+    final host = FakePlayerHost(tester);
+    const drive = '50F2-E184';
+
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    expect(find.text('U 盘已连接'), findsNothing);
+    await host.library(label: drive);
+    final homeTitle = tester.getTopLeft(find.text('首页'));
+    final homePlaylists = find.byKey(const ValueKey('car-home-playlists'));
+    expect(find.text('U 盘已连接'), findsOneWidget);
+    expect(find.text(drive), findsNothing);
+    expect(
+      find.descendant(of: homePlaylists, matching: find.byType(Divider)),
+      findsOneWidget,
+    );
+    expect(
+      tester.getCenter(find.text('2 首')).dy,
+      greaterThan(tester.getCenter(find.text('CD1')).dy),
+    );
+
+    await tester.tap(find.byTooltip('曲库'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('曲库')).dx, homeTitle.dx);
+    expect(find.text('U 盘已连接'), findsOneWidget);
+    expect(find.text(drive), findsOneWidget);
+    expect(find.byTooltip('刷新曲库'), findsOneWidget);
+    final libraryPlaylists = find.byKey(
+      const PageStorageKey('library-playlists'),
+    );
+    expect(
+      find.descendant(of: libraryPlaylists, matching: find.byType(Divider)),
+      findsNWidgets(3),
+    );
+    expect(
+      tester.getCenter(find.text('2 首')).dx,
+      greaterThan(tester.getCenter(find.text('CD1')).dx),
+    );
+
+    await host.emit('disconnected', '音乐目录已断开');
+    expect(find.text('U 盘已连接'), findsNothing);
+    expect(find.text('U 盘已断开'), findsOneWidget);
+    expect(find.text(drive), findsOneWidget);
+    await tester.tap(find.byTooltip('首页'));
+    await tester.pumpAndSettle();
+    expect(find.text('U 盘已断开'), findsOneWidget);
+  });
 
   testWidgets('Filters songs and artists in the car library', (tester) async {
     tester.view.physicalSize = const Size(1920, 1080);

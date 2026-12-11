@@ -208,12 +208,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('收藏的歌单'), findsOneWidget);
     expect(api.pages, [1, 2]);
+    expect(find.byType(Divider), findsOneWidget);
 
     await tester.tap(find.text('收藏的歌单'));
     await tester.pumpAndSettle();
     expect(find.text('测试曲目'), findsOneWidget);
     expect(find.text('测试歌手'), findsOneWidget);
     expect(api.openedId, '2');
+    expect(find.byType(Divider), findsNothing);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
