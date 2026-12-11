@@ -451,7 +451,7 @@ void main() {
           final seek = tester.widget<Slider>(seekFinder);
           final seekTheme = SliderTheme.of(tester.element(seekFinder));
           expect(seekTheme.trackShape, isA<RoundedRectSliderTrackShape>());
-          expect(seekTheme.activeTrackColor, const Color(0xff16bbe9));
+          expect(seekTheme.activeTrackColor, accent);
           expect(seekTheme.thumbColor, accentInk);
           expect(
             seek.overlayColor!.resolve({WidgetState.hovered}),

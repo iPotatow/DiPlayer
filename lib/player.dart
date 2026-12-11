@@ -40,7 +40,6 @@ class Track {
     title,
     artist,
     album,
-    albumArtist,
     fileName,
     folder,
   ].join(' ').toLowerCase();

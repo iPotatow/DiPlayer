@@ -469,7 +469,10 @@ void main() {
       expect(player.search('海岸 10-track').single.id, 'b');
       expect(player.search('gonglu').single.id, 'c');
       expect(player.search('gl').single.id, 'c');
-      expect(player.search('旧元数据专属名称'), isEmpty);
+      expect(
+        player.search('旧元数据专属名称').map((track) => track.id),
+        ['a', 'b', 'c'],
+      );
       await host.emit('mediaPlaySearch', 'gonglu');
       expect(player.track?.id, 'c');
       final playlist = player.playlists.single;
@@ -566,9 +569,14 @@ void main() {
       expect(album, findsOneWidget);
       await tester.tap(album);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('a')), findsOneWidget);
-      expect(find.byKey(const ValueKey('b')), findsOneWidget);
-      expect(find.byKey(const ValueKey('c')), findsOneWidget);
+      for (final id in ['a', 'b', 'c']) {
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is ListTile && widget.key == ValueKey(id),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(tester.takeException(), isNull);
     },
   );

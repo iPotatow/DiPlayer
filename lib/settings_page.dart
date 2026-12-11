@@ -330,7 +330,16 @@ class _SettingsPageState extends State<SettingsPage> {
           12,
         ),
         children: [
-          heading('设置', size: deckTitleSize),
+          Row(
+            children: [
+              Expanded(child: heading('设置', size: deckTitleSize)),
+              OutlinedButton.icon(
+                onPressed: () => showAppUpdates(context),
+                icon: const Icon(DeckIcons.update),
+                label: const Text('检查更新'),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           _section('曲库', DeckIcons.library, [
             _row(
@@ -376,20 +385,10 @@ class _SettingsPageState extends State<SettingsPage> {
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
               minTileHeight: 48,
               title: deckRowTitle('当前版本'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FutureBuilder<String?>(
-                    future: _version,
-                    builder: (context, snapshot) =>
-                        deckRowMeta(snapshot.data ?? '—'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => showAppUpdates(context),
-                    icon: const Icon(DeckIcons.update),
-                    label: const Text('检查更新'),
-                  ),
-                ],
+              trailing: FutureBuilder<String?>(
+                future: _version,
+                builder: (context, snapshot) =>
+                    deckRowMeta(snapshot.data ?? '—'),
               ),
             ),
           ]),
