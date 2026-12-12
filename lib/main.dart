@@ -719,7 +719,7 @@ class _DeckState extends State<Deck>
                   width: playerWidth,
                   child: Row(
                     children: [
-                      const Icon(DeckIcons.waveform, color: accent, size: 28),
+                      const Icon(Icons.equalizer_rounded, color: accent, size: 28),
                       const SizedBox(width: 12),
                       heading('DiPlayer', size: 25),
                     ],
@@ -914,7 +914,7 @@ class _DeckState extends State<Deck>
   Widget playlistTile(LocalPlaylist playlist) {
     final track = player.tracksFor(playlist.ids).firstOrNull;
     return Material(
-      color: Colors.transparent,
+      color: surface,
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -931,10 +931,16 @@ class _DeckState extends State<Deck>
                     )
                   : cover(track, radius: 12),
             ),
-            const SizedBox(height: 8),
-            deckRowTitle(playlist.name),
-            deckRowMeta(deckTrackCount(playlist.ids.length)),
-            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  deckRowTitle(playlist.name),
+                  deckRowMeta(deckTrackCount(playlist.ids.length)),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -968,69 +974,115 @@ class _DeckState extends State<Deck>
 
   Widget dashboardPlayer(Track? track) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(carPageGutter, 14, 12, 12),
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final artworkSize = math.min(
-            bounds.maxWidth,
-            math.max(112.0, bounds.maxHeight - 222),
-          );
-          return SingleChildScrollView(
-            child: Column(
-              key: const ValueKey('car-playback-controls'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: SizedBox.square(
-                    key: const ValueKey('car-playing-cover'),
-                    dimension: artworkSize,
+      padding: const EdgeInsets.fromLTRB(carPageGutter, 8, 12, 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [highlight, surface, paper],
+          ),
+          border: Border.all(color: surfaceOutline),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final artworkSize = math.min(
+                bounds.maxWidth * .92,
+                math.max(96.0, bounds.maxHeight - 222),
+              );
+              final artwork = DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: paper,
+                  border: Border.all(color: line, width: 3),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: reliefShadow,
+                      blurRadius: 16,
+                      offset: Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: ClipOval(
                     child: track == null
-                        ? ReliefPanel(
-                            raised: false,
-                            child: const Icon(DeckIcons.song, color: accent, size: 64),
+                        ? const ColoredBox(
+                            color: surface,
+                            child: Icon(DeckIcons.song, color: accent, size: 58),
                           )
-                        : InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: () => navigate(Page.playing),
-                            child: cover(track, radius: 16),
-                          ),
+                        : Artwork(player.cover(track.id)),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Center(child: heading(track?.title ?? '暂无播放', size: 24)),
-                Center(child: deckRowMeta(track?.artist ?? '从曲库选择一首歌')),
-                const SizedBox(height: 8),
-                if (track != null) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      playbackModeButton(),
-                      IconButton(
-                        tooltip: player.isFavorite(track) ? '取消收藏' : '收藏歌曲',
-                        onPressed: () => player.toggleFavorite(track),
-                        icon: Icon(
-                          player.isFavorite(track) ? DeckIcons.favorited : DeckIcons.favorite,
-                        ),
+              );
+              return SingleChildScrollView(
+                child: Column(
+                  key: const ValueKey('car-playback-controls'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: SizedBox.square(
+                        key: const ValueKey('car-playing-cover'),
+                        dimension: artworkSize,
+                        child: track == null
+                            ? artwork
+                            : Semantics(
+                                label: '查看当前曲目歌词',
+                                button: true,
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => navigate(Page.playing),
+                                  child: artwork,
+                                ),
+                              ),
                       ),
-                      IconButton(
-                        tooltip: '查看歌词',
-                        onPressed: () => navigate(Page.playing),
-                        icon: const Icon(Icons.lyrics_outlined),
+                    ),
+                    const SizedBox(height: 10),
+                    Center(child: heading(track?.title ?? '暂无播放', size: 24)),
+                    Center(child: deckRowMeta(track?.artist ?? '从曲库选择一首歌')),
+                    const SizedBox(height: 8),
+                    if (track != null) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          playbackModeButton(),
+                          IconButton(
+                            tooltip: player.isFavorite(track) ? '取消收藏' : '收藏歌曲',
+                            onPressed: () => player.toggleFavorite(track),
+                            icon: Icon(
+                              player.isFavorite(track)
+                                  ? DeckIcons.favorited
+                                  : DeckIcons.favorite,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: '查看歌词',
+                            onPressed: () => navigate(Page.playing),
+                            icon: const Icon(Icons.lyrics_outlined),
+                          ),
+                          queueButton(),
+                        ],
                       ),
-                      queueButton(),
+                      Progress(
+                        player,
+                        key: ValueKey(('car-progress', track.id)),
+                        car: true,
+                      ),
+                      SizedBox(
+                        key: const ValueKey('car-playback-transport'),
+                        height: 68,
+                        child: transport(size: 60, car: true),
+                      ),
                     ],
-                  ),
-                  Progress(player, key: ValueKey(('car-progress', track.id)), car: true),
-                  SizedBox(
-                    key: const ValueKey('car-playback-transport'),
-                    height: 68,
-                    child: transport(size: 60, car: true),
-                  ),
-                ],
-              ],
-            ),
-          );
-        },
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }

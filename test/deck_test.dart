@@ -388,6 +388,13 @@ void main() {
             find.byKey(const ValueKey('car-playing-cover')),
           );
           expect(playerPane.right, lessThan(playlists.left));
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('car-playing-cover')),
+              matching: find.byType(ClipOval),
+            ),
+            findsOneWidget,
+          );
           expect(find.byTooltip('查看歌词').hitTestable(), findsOneWidget);
           expect(cover.bottom, lessThan(mode.top));
           expect(mode.center.dy, queue.center.dy);
@@ -491,7 +498,7 @@ void main() {
           final nav = tester.getRect(
             find.byKey(const ValueKey('car-navigation')),
           );
-          expect(controls.left, nav.left + 32);
+          expect(controls.left, nav.left + 40);
           expect(controls.right, lessThan(nav.center.dx));
           expect(controls.bottom * 1.5, lessThan(984));
           expect(tester.getRect(transport), homePlayButton);
