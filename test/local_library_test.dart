@@ -132,6 +132,33 @@ void main() {
     });
   }
 
+  testWidgets('Home plays a recent song without leaving the page', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final host = FakePlayerHost(
+      tester,
+      catalog: jsonEncode({
+        'recent': ['missing', 'c', 'b'],
+      }),
+    );
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await host.library();
+    await tester.pumpAndSettle();
+    final history = find.byKey(const ValueKey('car-home-recent'));
+    final row = find.descendant(of: history, matching: find.text('公路'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: history, matching: find.byType(ListTile)), findsNWidgets(2));
+    await tester.tap(row);
+    await tester.pump();
+    expect(host.called('load').last.arguments, containsPair('id', 'c'));
+    expect(host.called('load').last.arguments, containsPair('play', true));
+    expect(history, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Car home omits source status while the library keeps it', (
     tester,
   ) async {
@@ -469,10 +496,7 @@ void main() {
       expect(player.search('海岸 10-track').single.id, 'b');
       expect(player.search('gonglu').single.id, 'c');
       expect(player.search('gl').single.id, 'c');
-      expect(
-        player.search('旧元数据专属名称').map((track) => track.id),
-        ['a', 'b', 'c'],
-      );
+      expect(player.search('旧元数据专属名称'), isEmpty);
       await host.emit('mediaPlaySearch', 'gonglu');
       expect(player.track?.id, 'c');
       final playlist = player.playlists.single;
@@ -563,19 +587,11 @@ void main() {
       await tester.tap(find.byTooltip('返回歌单'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(TextButton, '歌手'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, '专辑'));
-      await tester.pumpAndSettle();
-      final album = find.text('旧元数据专属名称');
-      expect(album, findsOneWidget);
-      await tester.tap(album);
+      expect(find.text('专辑'), findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, '全部歌曲'));
       await tester.pumpAndSettle();
       for (final id in ['a', 'b', 'c']) {
-        expect(
-          find.byWidgetPredicate(
-            (widget) => widget is ListTile && widget.key == ValueKey(id),
-          ),
-          findsOneWidget,
-        );
+        expect(find.byKey(ValueKey(id)), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
     },

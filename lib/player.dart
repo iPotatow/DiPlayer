@@ -39,7 +39,6 @@ class Track {
   late final _searchText = [
     title,
     artist,
-    album,
     fileName,
     folder,
   ].join(' ').toLowerCase();

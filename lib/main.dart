@@ -169,8 +169,7 @@ enum TrackAction { next, append, favorite, playlist, remove }
 enum LibraryTab {
   playlists('歌单'),
   artists('歌手'),
-  songs('全部歌曲'),
-  albums('专辑');
+  songs('全部歌曲');
 
   const LibraryTab(this.label);
   final String label;
@@ -755,6 +754,7 @@ class _DeckState extends State<Deck>
   );
 
   Widget wideHome() {
+    final recent = player.recent;
     final playlists = player.libraryPlaylists.take(5).toList();
     if (player.tracks.isEmpty && playlists.isEmpty) {
       return Padding(
@@ -854,6 +854,45 @@ class _DeckState extends State<Deck>
               );
             },
           ),
+        if (recent.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(child: heading('最近播放', size: deckSectionSize)),
+              TextButton.icon(
+                onPressed: () => openPlaylistGroup('recent'),
+                iconAlignment: IconAlignment.end,
+                icon: const Icon(DeckIcons.chevron, size: 17),
+                label: const Text('查看全部'),
+              ),
+            ],
+          ),
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final columns = bounds.maxWidth >= 760 ? 2 : 1;
+              final width = (bounds.maxWidth - (columns - 1) * 12) / columns;
+              return Wrap(
+                key: const ValueKey('car-home-recent'),
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  for (final track in recent.take(6))
+                    SizedBox(
+                      width: width,
+                      child: Material(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(12),
+                        child: trackRow(
+                          track,
+                          () => playGroup(recent, track, openLyrics: false),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
       ],
     );
   }
@@ -1514,8 +1553,7 @@ class _DeckState extends State<Deck>
                   decoration: InputDecoration(
                     hintText: switch (libraryTab) {
                       LibraryTab.artists => '搜索歌手',
-                      LibraryTab.albums => '搜索专辑',
-                      _ => '搜曲名、歌手、专辑或文件名',
+                      _ => '搜曲名、歌手、歌单或文件名',
                     },
                     prefixIcon: const Icon(DeckIcons.search, size: 21),
                     suffixIcon: librarySearch.text.isEmpty
@@ -2037,22 +2075,11 @@ class _DeckState extends State<Deck>
     }
     final groupName = selectedGroup;
     final groups = <String, List<Track>>{};
-    final albums = libraryTab == LibraryTab.albums;
-    final groupIcon = albums ? DeckIcons.nowPlaying : DeckIcons.artist;
-    if (libraryTab != LibraryTab.songs) {
+    const groupIcon = DeckIcons.artist;
+    if (libraryTab == LibraryTab.artists) {
       for (final track in player.tracks) {
         final artist = track.artist.trim();
-        final album = track.album.trim();
-        if (albums && album.isEmpty) continue;
-        final albumArtist = track.albumArtist.trim();
-        final albumScope = albumArtist.isEmpty
-            ? 'folder:${track.folderPath}'
-            : 'artist:$albumArtist';
-        final name = albums
-            ? '$album\u0000$albumScope'
-            : artist.isEmpty
-            ? '未知歌手'
-            : artist;
+        final name = artist.isEmpty ? '未知歌手' : artist;
         (groups[name] ??= []).add(track);
       }
     }
@@ -2066,12 +2093,7 @@ class _DeckState extends State<Deck>
         : player.tracks;
     final entries =
         groups.entries
-            .where(
-              (entry) => matchesMusicName(
-                albums ? entry.value.first.album : entry.key,
-                query,
-              ),
-            )
+            .where((entry) => matchesMusicName(entry.key, query))
             .toList()
           ..sort((a, b) => naturalCompare(a.key, b.key));
     final width = panelWidth ?? MediaQuery.sizeOf(context).width;
@@ -2145,7 +2167,7 @@ class _DeckState extends State<Deck>
             ),
           ] else if (groupName != null)
             DeckCollectionHeader(
-              title: albums ? group.firstOrNull?.album ?? '专辑' : groupName,
+              title: groupName,
               icon: groupIcon,
               source: deckTrackCount(group.length),
               onBack: back,
@@ -2188,9 +2210,6 @@ class _DeckState extends State<Deck>
                   child: Text('这里暂时没有歌曲'),
                 ),
                 (_, _, true) => emptyLibrary(),
-                _ when albums && entries.isEmpty => const Center(
-                  child: DeckStatus(message: '曲库中没有带专辑标签的歌曲'),
-                ),
                 _ when libraryTab == LibraryTab.songs || groupName != null =>
                   ListView.separated(
                     shrinkWrap: panelWidth != null,
@@ -2216,25 +2235,20 @@ class _DeckState extends State<Deck>
                   itemBuilder: (_, i) {
                     final entry = entries[i];
                     final firstTrack = entry.value.first;
-                    final name = albums ? firstTrack.album : entry.key;
-                    final albumSource = firstTrack.albumArtist.trim().isEmpty
-                        ? firstTrack.playlistName
-                        : firstTrack.albumArtist;
+                    final name = entry.key;
                     final count = deckTrackCount(entry.value.length);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 9),
                       child: ListTile(
                         minTileHeight: 70,
-                        leading: panelWidth == null || albums
+                        leading: panelWidth == null
                             ? SizedBox.square(
                                 dimension: 54,
                                 child: cover(firstTrack),
                               )
                             : libraryGroupIcon(groupIcon),
                         title: deckRowTitle(name),
-                        subtitle: deckRowMeta(
-                          albums ? '$albumSource · $count' : count,
-                        ),
+                        subtitle: deckRowMeta(count),
                         trailing: const Icon(DeckIcons.chevron),
                         onTap: () {
                           librarySearchFocus.unfocus();
