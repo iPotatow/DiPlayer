@@ -719,7 +719,7 @@ class _DeckState extends State<Deck>
                   width: playerWidth,
                   child: Row(
                     children: [
-                      const Icon(DeckIcons.waveform, color: accent, size: 28),
+                      const Icon(Icons.equalizer_rounded, color: accent, size: 28),
                       const SizedBox(width: 12),
                       heading('DiPlayer', size: 25),
                     ],
