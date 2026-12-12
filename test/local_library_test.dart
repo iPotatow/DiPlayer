@@ -132,7 +132,7 @@ void main() {
     });
   }
 
-  testWidgets('Car home and library share source status and playlist counts', (
+  testWidgets('Car home omits source status while the library keeps it', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1080);
@@ -147,7 +147,7 @@ void main() {
     await host.library(label: drive);
     final homeTitle = tester.getTopLeft(find.text('本地音乐'));
     final homePlaylists = find.byKey(const ValueKey('car-home-playlists'));
-    expect(find.text('U 盘已连接'), findsOneWidget);
+    expect(find.text('U 盘已连接'), findsNothing);
     expect(find.text(drive), findsNothing);
     await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
@@ -188,7 +188,7 @@ void main() {
     expect(find.text(drive), findsOneWidget);
     await tester.tap(find.byTooltip('首页'));
     await tester.pumpAndSettle();
-    expect(find.text('U 盘已断开'), findsOneWidget);
+    expect(find.text('U 盘已断开'), findsNothing);
   });
 
   testWidgets('Filters songs and artists in the car library', (tester) async {
