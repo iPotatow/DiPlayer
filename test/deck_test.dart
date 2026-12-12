@@ -154,7 +154,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(
       find.descendant(of: navigation, matching: find.byType(Icon)),
-      findsNWidgets(5),
+      findsNWidgets(6),
     );
     expect(find.byIcon(DeckIcons.home), findsOneWidget);
     expect(find.byIcon(DeckIcons.library), findsOneWidget);
@@ -380,41 +380,22 @@ void main() {
           final capsule = tester.getRect(
             find.byKey(const ValueKey('car-playback-transport')),
           );
-          expect(progress.top, tester.getTopLeft(controls).dy);
-          final lastPlayedCard = find.byKey(
-            const ValueKey('car-home-last-played'),
-          );
-          expect(
-            find.descendant(
-              of: lastPlayedCard,
-              matching: find.byWidgetPredicate(
-                (widget) => widget is FilledButton,
-              ),
-            ),
-            findsNothing,
-          );
-          expect(
-            find.descendant(
-              of: lastPlayedCard,
-              matching: find.text('查看歌词'),
-            ),
-            findsOneWidget,
-          );
-          final lastPlayed = tester.getRect(lastPlayedCard);
+          final playerPane = tester.getRect(controls);
           final playlists = tester.getRect(
             find.byKey(const ValueKey('car-home-playlists')),
           );
-          expect(lastPlayed.top, playlists.top);
-          expect(lastPlayed.bottom, playlists.bottom);
-          expect(lastPlayed.bottom, closeTo(progress.top - 24, .001));
-          expect(progress.left, mode.left);
-          expect(progress.bottom, lessThan(capsule.top));
+          final cover = tester.getRect(
+            find.byKey(const ValueKey('car-playing-cover')),
+          );
+          expect(playerPane.right, lessThan(playlists.left));
+          expect(find.byTooltip('查看歌词').hitTestable(), findsOneWidget);
+          expect(cover.bottom, lessThan(mode.top));
+          expect(mode.center.dy, queue.center.dy);
+          expect(queue.bottom, lessThanOrEqualTo(progress.top));
+          expect(progress.bottom, lessThanOrEqualTo(capsule.top));
           expect(homePlayButton.center.dx, closeTo(capsule.center.dx, .001));
           expect(homePlayButton.center.dy, capsule.center.dy);
           expect(capsule.center.dx, closeTo(progress.center.dx, .001));
-          expect(mode.center.dy, homePlayButton.center.dy);
-          expect(mode.right, lessThan(capsule.left));
-          expect(queue.right, progress.right);
           final play = tester.widget<IconButton>(
             find.byWidgetPredicate(
               (widget) => widget is IconButton && widget.tooltip == '播放',
@@ -511,10 +492,10 @@ void main() {
             find.byKey(const ValueKey('car-navigation')),
           );
           expect(controls.left, nav.left + 32);
-          expect(controls.right * 1.5, 1920 - 32 * 1.5);
-          expect(controls.bottom * 1.5, 984 - 14 * 1.5);
+          expect(controls.right, lessThan(nav.center.dx));
+          expect(controls.bottom * 1.5, lessThan(984));
           expect(tester.getRect(transport), homePlayButton);
-          expect(tester.getSize(transport), const Size.square(64));
+          expect(tester.getSize(transport), const Size.square(60));
           final previousButton = tester.getRect(find.byTooltip('上一首'));
           final nextButton = tester.getRect(find.byTooltip('下一首'));
           final mode = tester.getRect(find.byType(PopupMenuButton<String>));
@@ -523,19 +504,20 @@ void main() {
           expect(nextButton.size, const Size.square(48));
           expect(previousButton.right, lessThan(homePlayButton!.left));
           expect(nextButton.left, greaterThan(homePlayButton.right));
-          expect(mode.right, lessThan(previousButton.left));
-          expect(nextButton.right, lessThan(queue.left));
+          expect(mode.bottom, lessThan(previousButton.top));
+          expect(queue.bottom, lessThan(nextButton.top));
           expect(queue.right, controls.right);
           final progress = tester.getRect(find.byType(Progress));
           expect(progress.left, controls.left);
-          expect(progress.bottom, lessThan(queue.top));
+          expect(progress.top, greaterThanOrEqualTo(queue.bottom));
           expect(mode.left, controls.left);
           expect(progress.right, controls.right);
           final cover = tester.getRect(
             find.byKey(const ValueKey('car-playing-cover')),
           );
-          expect(cover.right, lessThan(controls.right));
-          expect(cover.bottom, lessThan(controls.top));
+          expect(cover.right, lessThanOrEqualTo(controls.right));
+          expect(cover.bottom, lessThan(progress.top));
+          expect(find.text('歌词'), findsOneWidget);
           expect(find.text('正在播放'), findsOneWidget);
           expect(find.text('播放队列'), findsNothing);
           expect(playbackQueue.hitTestable(), findsOneWidget);

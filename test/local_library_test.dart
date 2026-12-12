@@ -156,7 +156,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(homePlaylists, findsOneWidget);
     expect(
-      find.descendant(of: homePlaylists, matching: find.byType(Divider)),
+      find.descendant(of: homePlaylists, matching: find.text('CD1')),
       findsOneWidget,
     );
     expect(
