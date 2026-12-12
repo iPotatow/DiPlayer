@@ -172,7 +172,7 @@ void main() {
     await tester.pump();
     expect(find.text('U 盘已连接'), findsNothing);
     await host.library(label: drive);
-    final homeTitle = tester.getTopLeft(find.text('本地音乐'));
+    final homeTitle = tester.getTopLeft(find.text('我的歌单'));
     final homePlaylists = find.byKey(const ValueKey('car-home-playlists'));
     expect(find.text('U 盘已连接'), findsNothing);
     expect(find.text(drive), findsNothing);
@@ -201,12 +201,12 @@ void main() {
       const PageStorageKey('library-playlists'),
     );
     expect(
-      find.descendant(of: libraryPlaylists, matching: find.byType(Divider)),
-      findsNWidgets(3),
+      find.descendant(of: libraryPlaylists, matching: find.byType(SliverGrid)),
+      findsOneWidget,
     );
     expect(
-      tester.getCenter(find.text('2 首')).dx,
-      greaterThan(tester.getCenter(find.text('CD1')).dx),
+      tester.getCenter(find.text('2 首')).dy,
+      greaterThan(tester.getCenter(find.text('CD1')).dy),
     );
 
     await host.emit('disconnected', '音乐目录已断开');
@@ -262,9 +262,12 @@ void main() {
     expect(tester.getRect(find.byType(EditableText)), searchRect);
     expect(trackRow('a'), findsOneWidget);
     expect(trackRow('c'), findsNothing);
+    expect(find.text('全部播放'), findsOneWidget);
     await tester.enterText(fields, '不存在');
+
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的结果'), findsOneWidget);
+    expect(find.text('全部播放'), findsNothing);
     await tester.tap(find.byTooltip('清除搜索'));
     await tester.pumpAndSettle();
     expect(trackRow('c'), findsOneWidget);

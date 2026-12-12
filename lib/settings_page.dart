@@ -268,7 +268,7 @@ class _SettingsPageState extends State<SettingsPage> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         minTileHeight: 48,
         minVerticalPadding: 2,
-        leading: libraryGroupIcon(glyph),
+        leading: Icon(glyph, size: 25, color: accentInk),
         title: deckRowTitle(label),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -290,27 +290,25 @@ class _SettingsPageState extends State<SettingsPage> {
         onTap: tap,
       );
 
-  Widget _section(String title, IconData icon, List<Widget> rows) {
-    return DeckListPanel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
-            child: Row(
-              children: [
-                Icon(icon, color: accentInk, size: 21),
-                const SizedBox(width: 8),
-                Expanded(child: heading(title, size: deckSectionSize)),
+  Widget _section(String title, List<Widget> rows) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: heading(title, size: deckSectionSize),
+        ),
+        DeckListPanel(
+          child: Column(
+            children: [
+              for (final (index, row) in rows.indexed) ...[
+                if (index > 0) deckListDivider(context, index),
+                row,
               ],
-            ),
+            ],
           ),
-          for (final (index, row) in rows.indexed) ...[
-            if (index > 0) deckListDivider(context, index),
-            row,
-          ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -333,7 +331,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Row(
             children: [
               Expanded(child: heading('设置', size: deckTitleSize)),
-              OutlinedButton.icon(
+              FilledButton.icon(
                 onPressed: () => showAppUpdates(context),
                 icon: const Icon(DeckIcons.update),
                 label: const Text('检查更新'),
@@ -341,7 +339,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 10),
-          _section('曲库', DeckIcons.library, [
+          _section('曲库', [
             _row(
               DeckIcons.usb,
               '选择音乐目录',
@@ -350,7 +348,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ]),
           const SizedBox(height: 12),
-          _section('下载', DeckIcons.download, [
+          _section('下载', [
             _row(
               DeckIcons.cloudPlaylist,
               '音源',
@@ -380,7 +378,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
           ]),
           const SizedBox(height: 12),
-          _section('应用', Icons.info_outline, [
+          _section('应用', [
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
               minTileHeight: 48,

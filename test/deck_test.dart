@@ -175,11 +175,11 @@ void main() {
     final background = tester.widget<ColoredBox>(
       find.descendant(of: backdrop, matching: find.byType(ColoredBox)),
     );
-    expect(background.color, const Color(0xffecf1f8));
+    expect(background.color, const Color(0xfff5f6f8));
     final theme = Theme.of(tester.element(navigation));
     expect(theme.colorScheme.brightness, Brightness.light);
     expect(theme.colorScheme.surface, Colors.white);
-    expect(theme.colorScheme.primary, const Color(0xff00645b));
+    expect(theme.colorScheme.primary, const Color(0xff116b46));
 
     List<Rect> buttonRects() => [
       for (final label in ['首页', '曲库', '正在播放'])
@@ -404,7 +404,7 @@ void main() {
           expect(
             find.descendant(
               of: find.byKey(const ValueKey('car-playing-cover')),
-              matching: find.byType(ClipOval),
+              matching: find.byType(ClipRRect),
             ),
             findsOneWidget,
           );
@@ -445,8 +445,8 @@ void main() {
           );
           expect(play.style!.splashFactory, NoSplash.splashFactory);
           final iconColor = play.style!.foregroundColor!;
-          expect(iconColor.resolve({}), accentInk);
-          expect(iconColor.resolve({WidgetState.pressed}), ink);
+          expect(iconColor.resolve({}), Colors.white);
+          expect(iconColor.resolve({WidgetState.pressed}), selected);
           expect(play.icon, isA<Icon>());
           final seekFinder = find.byType(Slider);
           final seek = tester.widget<Slider>(seekFinder);

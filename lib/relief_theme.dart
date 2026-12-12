@@ -2,22 +2,22 @@ import 'package:flutter/material.dart';
 
 import 'deck_icons.dart';
 
-const paper = Color(0xffecf1f8);
-const accent = Color(0xff0b887e);
-const accentInk = Color(0xff00645b);
-const accentSurface = Color(0xffbde9e1);
+const paper = Color(0xfff5f6f8);
+const accent = Color(0xff239561);
+const accentInk = Color(0xff116b46);
+const accentSurface = Color(0xff168052);
 const surface = Colors.white;
 const reliefSurface = surface;
-const reliefShadow = Color(0x16334d48);
-const ink = Color(0xff172b28);
-const muted = Color(0xff4d625e);
+const reliefShadow = Color(0x0c182337);
+const ink = Color(0xff19212e);
+const muted = Color(0xff5f6670);
 const accentOutline = accentInk;
-const selected = Color(0xffd7eee9);
-const highlight = Color(0xffe7f5f1);
-const line = Color(0xffccd7e4);
-const surfaceOutline = Color(0xffd4dfe9);
-const carPageGutter = 32.0;
-const carSectionTop = 18.0;
+const selected = Color(0xffe1f4ea);
+const highlight = Color(0xffedf8f2);
+const line = Color(0xffe4e7eb);
+const surfaceOutline = Color(0xffe8eced);
+const carPageGutter = 18.0;
+const carSectionTop = 10.0;
 
 class DeckBackdrop extends StatelessWidget {
   const DeckBackdrop({super.key});
@@ -88,7 +88,6 @@ BoxDecoration relief(double radius, {Color color = reliefSurface}) =>
     BoxDecoration(
       color: color,
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: surfaceOutline),
       boxShadow: const [
         BoxShadow(color: reliefShadow, blurRadius: 8, offset: Offset(0, 3)),
       ],
@@ -109,7 +108,7 @@ BoxDecoration playbackRelief({
       blurRadius: depth * 2.3,
     ),
     BoxShadow(
-      color: const Color(0x4760728c),
+      color: const Color(0x1818352a),
       offset: Offset(depth, depth),
       blurRadius: depth * 2.3,
     ),
@@ -136,7 +135,6 @@ class ReliefPanel extends StatelessWidget {
         : BoxDecoration(
             color: surface,
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: surfaceOutline),
           ),
     child: Material(
       type: MaterialType.transparency,
@@ -236,6 +234,7 @@ class DeckCollectionHeader extends StatelessWidget {
     this.source,
     this.primary,
     this.secondary,
+    this.artwork,
     super.key,
   });
 
@@ -244,7 +243,7 @@ class DeckCollectionHeader extends StatelessWidget {
   final VoidCallback? onBack;
   final String backLabel;
   final String? source;
-  final Widget? primary, secondary;
+  final Widget? primary, secondary, artwork;
 
   @override
   Widget build(BuildContext context) {
@@ -299,9 +298,13 @@ class DeckCollectionHeader extends StatelessWidget {
           children: [
             back,
             const SizedBox(width: 8),
+            if (artwork != null && bounds.maxWidth >= 700) ...[
+              SizedBox.square(dimension: 86, child: artwork),
+              const SizedBox(width: 16),
+            ],
             Expanded(child: titleBlock),
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: bounds.maxWidth * .57),
+              constraints: BoxConstraints(maxWidth: bounds.maxWidth * (artwork == null ? .57 : .43)),
               child: actions,
             ),
           ],
@@ -312,14 +315,17 @@ class DeckCollectionHeader extends StatelessWidget {
 }
 
 class DeckListPanel extends StatelessWidget {
-  const DeckListPanel({required this.child, super.key});
+  const DeckListPanel({required this.child, this.transparent = false, super.key});
+  final bool transparent;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ReliefPanel(
-    radius: 18,
-    raised: false,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    child: child,
-  );
+  Widget build(BuildContext context) => transparent
+      ? Material(type: MaterialType.transparency, child: child)
+      : ReliefPanel(
+          radius: 18,
+          raised: false,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: child,
+        );
 }
