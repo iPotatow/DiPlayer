@@ -145,20 +145,29 @@ void main() {
     expect(tester.getCenter(homeButton).dx, lessThan(nav.center.dx));
     expect(tester.getCenter(settings).dx, greaterThan(nav.center.dx));
     expect(tester.getRect(settings).bottom, lessThan(nav.bottom));
-    expect(
-      find.descendant(of: navigation, matching: find.text('DiPlayer')),
-      findsOneWidget,
+    expect(find.descendant(of: navigation, matching: find.text('DiPlayer')),
+      findsNothing,
     );
-
+    expect(find.descendant(of: navigation, matching: find.text('搜索')),
+      findsNothing,
+    );
+    expect(find.descendant(of: navigation, matching: find.text('设置')),
+      findsNothing,
+    );
     expect(find.byTooltip('搜索本地音乐'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     expect(
       find.descendant(of: navigation, matching: find.byType(Icon)),
-      findsNWidgets(6),
+      findsNWidgets(2),
     );
-    expect(find.byIcon(DeckIcons.home), findsOneWidget);
-    expect(find.byIcon(DeckIcons.library), findsOneWidget);
-    expect(find.byIcon(DeckIcons.nowPlaying), findsOneWidget);
+    final playerCard = find.byKey(const ValueKey('car-player-card'));
+    final playerCardRect = tester.getRect(playerCard);
+    expect(playerCardRect.right, lessThan(nav.left));
+    expect(playerCardRect.top, nav.top + 8);
+    expect(
+      (tester.widget<DecoratedBox>(playerCard).decoration as BoxDecoration).color,
+      Colors.white,
+    );
 
     final backdrop = find.byKey(const ValueKey('deck-backdrop'));
     expect(tester.getRect(backdrop).top, 0);
@@ -166,10 +175,10 @@ void main() {
     final background = tester.widget<ColoredBox>(
       find.descendant(of: backdrop, matching: find.byType(ColoredBox)),
     );
-    expect(background.color, paper);
+    expect(background.color, const Color(0xffecf1f8));
     final theme = Theme.of(tester.element(navigation));
     expect(theme.colorScheme.brightness, Brightness.light);
-    expect(theme.colorScheme.surface, const Color(0xffedf4f3));
+    expect(theme.colorScheme.surface, Colors.white);
     expect(theme.colorScheme.primary, const Color(0xff00645b));
 
     List<Rect> buttonRects() => [
@@ -502,8 +511,7 @@ void main() {
           final nav = tester.getRect(
             find.byKey(const ValueKey('car-navigation')),
           );
-          expect(controls.left, nav.left + 40);
-          expect(controls.right, lessThan(nav.center.dx));
+          expect(controls.right, lessThan(nav.left));
           expect(controls.bottom * 1.5, lessThan(984));
           expect(tester.getRect(transport), homePlayButton);
           expect(tester.getSize(transport), const Size.square(60));
