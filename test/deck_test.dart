@@ -167,6 +167,10 @@ void main() {
       find.descendant(of: backdrop, matching: find.byType(ColoredBox)),
     );
     expect(background.color, paper);
+    final theme = Theme.of(tester.element(navigation));
+    expect(theme.colorScheme.brightness, Brightness.light);
+    expect(theme.colorScheme.surface, const Color(0xffedf4f3));
+    expect(theme.colorScheme.primary, const Color(0xff00645b));
 
     List<Rect> buttonRects() => [
       for (final label in ['首页', '曲库', '正在播放'])

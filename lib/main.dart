@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -52,11 +51,7 @@ class DiPlayer extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       fontFamily: 'Roboto',
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: accent,
-        brightness: Brightness.dark,
-        surface: paper,
-      )
+      colorScheme: ColorScheme.fromSeed(seedColor: accent, surface: paper)
           .copyWith(
             primary: accentInk,
             secondary: accentInk,
@@ -112,8 +107,8 @@ class DiPlayer extends StatelessWidget {
           textStyle: deckActionStyle,
           shape: const StadiumBorder(),
           backgroundColor: accentInk,
-          foregroundColor: paper,
-        ).copyWith(overlayColor: _controlOverlay(paper)),
+          foregroundColor: Colors.white,
+        ).copyWith(overlayColor: _controlOverlay(Colors.white)),
       ),
       listTileTheme: const ListTileThemeData(minTileHeight: 56, textColor: ink),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -411,7 +406,6 @@ class _DeckState extends State<Deck>
               fit: StackFit.expand,
               children: [
                 const DeckBackdrop(key: ValueKey('deck-backdrop')),
-                if (wide) dashboardBackdrop(current),
                 SafeArea(
                   child: LayoutBuilder(
                     builder: (context, bounds) {
@@ -567,36 +561,6 @@ class _DeckState extends State<Deck>
     );
   }
 
-  Widget dashboardBackdrop(Track? track) {
-    return ExcludeSemantics(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (track != null)
-            ClipRect(
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 64, sigmaY: 64),
-                child: Artwork(player.cover(track.id)),
-              ),
-            ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  const Color(0xff18333b).withValues(alpha: .87),
-                  paper.withValues(alpha: .91),
-                  const Color(0xff282943).withValues(alpha: .91),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget wideDeck(Track? current, BoxConstraints bounds) {
     final width = bounds.maxWidth;
     final playerWidth = (width * .285).clamp(244.0, 370.0).toDouble();
@@ -673,7 +637,7 @@ class _DeckState extends State<Deck>
                           GestureDetector(
                             onTap: () => setQueue(false),
                             child: ColoredBox(
-                              color: Colors.black.withValues(alpha: amount * .45),
+                              color: ink.withValues(alpha: amount * .24),
                             ),
                           ),
                           Align(
@@ -827,12 +791,13 @@ class _DeckState extends State<Deck>
       );
     }
     final shortcuts = [
-      ('全部歌曲', DeckIcons.song, const Color(0xff244e72),
-        () => navigate(Page.library, tab: LibraryTab.songs)),
-      ('我的收藏', DeckIcons.favorite, const Color(0xff5b385e),
-        () => openPlaylistGroup('favorites')),
-      ('最近播放', DeckIcons.history, const Color(0xff265354),
-        () => openPlaylistGroup('recent')),
+      (
+        '全部歌曲',
+        DeckIcons.song,
+        () => navigate(Page.library, tab: LibraryTab.songs),
+      ),
+      ('我的收藏', DeckIcons.favorite, () => openPlaylistGroup('favorites')),
+      ('最近播放', DeckIcons.history, () => openPlaylistGroup('recent')),
     ];
     return ListView(
       key: const PageStorageKey('car-home'),
@@ -845,12 +810,15 @@ class _DeckState extends State<Deck>
         const SizedBox(height: 10),
         Row(
           children: [
-            for (final (index, (label, icon, color, open)) in shortcuts.indexed) ...[
+            for (final (index, (label, icon, open)) in shortcuts.indexed) ...[
               if (index > 0) const SizedBox(width: 12),
               Expanded(
                 child: Material(
-                  color: color,
-                  borderRadius: BorderRadius.circular(14),
+                  color: highlight,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(color: surfaceOutline),
+                  ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: open,
@@ -858,7 +826,7 @@ class _DeckState extends State<Deck>
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 22),
                       child: Row(
                         children: [
-                          Icon(icon, size: 22),
+                          Icon(icon, size: 22, color: accentInk),
                           const SizedBox(width: 8),
                           Expanded(child: heading(label, size: 18)),
                         ],
