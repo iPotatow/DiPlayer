@@ -2,20 +2,20 @@ import 'package:flutter/material.dart';
 
 import 'deck_icons.dart';
 
-const paper = Color(0xff101925);
-const accent = Color(0xff63dbc5);
-const accentInk = Color(0xffa3f2df);
-const accentSurface = Color(0xff264f50);
-const surface = Color(0xff1a2937);
-const reliefSurface = Color(0xff1e303e);
-const reliefShadow = Color(0x55060d16);
-const ink = Color(0xfff1f5fa);
-const muted = Color(0xffb7c5d2);
+const paper = Color(0xffedf4f3);
+const accent = Color(0xff0b887e);
+const accentInk = Color(0xff00645b);
+const accentSurface = Color(0xffbde9e1);
+const surface = Color(0xfffcfefd);
+const reliefSurface = Color(0xfff5faf8);
+const reliefShadow = Color(0x16334d48);
+const ink = Color(0xff172b28);
+const muted = Color(0xff4d625e);
 const accentOutline = accentInk;
-const selected = Color(0xff294754);
-const highlight = Color(0xff243b50);
-const line = Color(0xff405365);
-const surfaceOutline = Color(0xff324759);
+const selected = Color(0xffd7eee9);
+const highlight = Color(0xffe7f5f1);
+const line = Color(0xffcdded9);
+const surfaceOutline = Color(0xffd4e3df);
 const carPageGutter = 32.0;
 const carSectionTop = 18.0;
 
@@ -104,12 +104,12 @@ BoxDecoration playbackRelief({
   borderRadius: radius == null ? null : BorderRadius.circular(radius),
   boxShadow: [
     BoxShadow(
-      color: const Color(0x223e6474),
+      color: const Color(0xd9ffffff),
       offset: Offset(-depth, -depth),
       blurRadius: depth * 2.3,
     ),
     BoxShadow(
-      color: const Color(0x9907101c),
+      color: const Color(0x4760728c),
       offset: Offset(depth, depth),
       blurRadius: depth * 2.3,
     ),
