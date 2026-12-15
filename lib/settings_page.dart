@@ -266,9 +266,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _row(IconData glyph, String label, String value, VoidCallback? tap) =>
       ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        minTileHeight: 56,
+        minTileHeight: 48,
         minVerticalPadding: 2,
-        leading: libraryGroupIcon(glyph),
+        leading: Icon(glyph, size: 25, color: accentInk),
         title: deckRowTitle(label),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -381,7 +381,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _section('应用', [
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              minTileHeight: 56,
+              minTileHeight: 48,
               title: deckRowTitle('当前版本'),
               trailing: FutureBuilder<String?>(
                 future: _version,
