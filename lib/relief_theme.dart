@@ -3,19 +3,19 @@ import 'package:flutter/material.dart';
 import 'deck_icons.dart';
 
 const paper = Color(0xfff5f6f8);
-const accent = Color(0xff239561);
-const accentInk = Color(0xff116b46);
-const accentSurface = Color(0xff168052);
+const accent = Color(0xff467bb0);
+const accentInk = Color(0xff305781);
+const accentSurface = Color(0xff35679c);
 const surface = Colors.white;
 const reliefSurface = surface;
 const reliefShadow = Color(0x0c182337);
 const ink = Color(0xff19212e);
 const muted = Color(0xff5f6670);
 const accentOutline = accentInk;
-const selected = Color(0xffe1f4ea);
-const highlight = Color(0xffedf8f2);
+const selected = Color(0xffdcebf9);
+const highlight = Color(0xffe8f1fa);
 const line = Color(0xffe4e7eb);
-const surfaceOutline = Color(0xffe8eced);
+const surfaceOutline = Color(0xffdfe6ee);
 const carPageGutter = 18.0;
 const carSectionTop = 10.0;
 

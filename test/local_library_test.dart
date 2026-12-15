@@ -150,7 +150,16 @@ void main() {
     final row = find.descendant(of: history, matching: find.text('公路'));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    expect(find.descendant(of: history, matching: find.byType(ListTile)), findsNWidgets(2));
+    final rows = find.descendant(of: history, matching: find.byType(ListTile));
+    expect(rows, findsNWidgets(2));
+    expect(
+      tester.getRect(rows.first).bottom,
+      lessThan(tester.getRect(rows.last).top),
+    );
+    expect(
+      find.descendant(of: history, matching: find.text('0:26')),
+      findsOneWidget,
+    );
     await tester.tap(row);
     await tester.pump();
     expect(host.called('load').last.arguments, containsPair('id', 'c'));
@@ -305,6 +314,8 @@ void main() {
     await tester.tap(find.text('搜索本地音乐'));
     await tester.pumpAndSettle();
     final field = find.byType(TextField);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('本地曲库'), findsNothing);
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
     tester.view.padding = const FakeViewPadding(top: 84);
     tester.view.viewInsets = const FakeViewPadding(bottom: 570);

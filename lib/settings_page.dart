@@ -266,7 +266,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _row(IconData glyph, String label, String value, VoidCallback? tap) =>
       ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        minTileHeight: 48,
+        minTileHeight: MediaQuery.sizeOf(context).height < 560 ? 50 : 68,
         minVerticalPadding: 2,
         leading: Icon(glyph, size: 25, color: accentInk),
         title: deckRowTitle(label),
@@ -290,27 +290,25 @@ class _SettingsPageState extends State<SettingsPage> {
         onTap: tap,
       );
 
-  Widget _section(String title, List<Widget> rows) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: heading(title, size: deckSectionSize),
-        ),
-        DeckListPanel(
-          child: Column(
-            children: [
-              for (final (index, row) in rows.indexed) ...[
-                if (index > 0) deckListDivider(context, index),
-                row,
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _settingsList(List<Widget> rows) => Material(
+    color: surface,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: surfaceOutline),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Column(
+        children: [
+          for (final (index, row) in rows.indexed) ...[
+            if (index > 0) const Divider(height: 1, indent: 52, color: line),
+            row,
+          ],
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -328,39 +326,35 @@ class _SettingsPageState extends State<SettingsPage> {
           12,
         ),
         children: [
-          Row(
-            children: [
-              Expanded(child: heading('设置', size: deckTitleSize)),
-              FilledButton.icon(
-                onPressed: () => showAppUpdates(context),
-                icon: const Icon(DeckIcons.update),
-                label: const Text('检查更新'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _section('曲库', [
+          heading('设置', size: deckTitleSize),
+          const SizedBox(height: 16),
+          _settingsList([
             _row(
               DeckIcons.usb,
               '选择音乐目录',
               music.isEmpty ? '未选择' : music,
               widget.onChooseMusic,
             ),
-          ]),
-          const SizedBox(height: 12),
-          _section('下载', [
             _row(
               DeckIcons.cloudPlaylist,
               '音源',
               download.loading ? '正在读取…' : download.source?.name ?? '未设置',
               download.locked ? null : _editSource,
             ),
-            _row(DeckIcons.library, '下载平台', '酷狗', null),
             _row(
               DeckIcons.nowPlaying,
               '音质',
               download.quality?.label ?? '自动',
               download.locked ? null : _chooseQuality,
+            ),
+            FutureBuilder<String?>(
+              future: _version,
+              builder: (context, snapshot) => _row(
+                DeckIcons.update,
+                '检查更新',
+                snapshot.data ?? '—',
+                () => showAppUpdates(context),
+              ),
             ),
             _row(
               DeckIcons.folder,
@@ -368,6 +362,7 @@ class _SettingsPageState extends State<SettingsPage> {
               destination == null ? '未选择' : downloadDirectoryLabel(destination),
               download.locked ? null : download.chooseDestination,
             ),
+            _row(DeckIcons.library, '下载平台', '酷狗', null),
             if (download.error case final error?)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -376,19 +371,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: deckRowMeta(error, maxLines: 2),
                 ),
               ),
-          ]),
-          const SizedBox(height: 12),
-          _section('应用', [
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              minTileHeight: 48,
-              title: deckRowTitle('当前版本'),
-              trailing: FutureBuilder<String?>(
-                future: _version,
-                builder: (context, snapshot) =>
-                    deckRowMeta(snapshot.data ?? '—'),
-              ),
-            ),
           ]),
         ],
       );

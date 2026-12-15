@@ -165,8 +165,9 @@ void main() {
     expect(playerCardRect.right, lessThan(nav.left));
     expect(playerCardRect.top, nav.top + 8);
     expect(
-      (tester.widget<DecoratedBox>(playerCard).decoration as BoxDecoration).color,
-      Colors.white,
+      (tester.widget<DecoratedBox>(playerCard).decoration as BoxDecoration)
+          .gradient,
+      isA<LinearGradient>(),
     );
 
     final backdrop = find.byKey(const ValueKey('deck-backdrop'));
@@ -179,7 +180,7 @@ void main() {
     final theme = Theme.of(tester.element(navigation));
     expect(theme.colorScheme.brightness, Brightness.light);
     expect(theme.colorScheme.surface, Colors.white);
-    expect(theme.colorScheme.primary, const Color(0xff116b46));
+    expect(theme.colorScheme.primary, const Color(0xff305781));
 
     List<Rect> buttonRects() => [
       for (final label in ['首页', '曲库', '正在播放'])
@@ -411,8 +412,8 @@ void main() {
           expect(find.byTooltip('查看歌词').hitTestable(), findsOneWidget);
           expect(cover.bottom, lessThan(mode.top));
           expect(mode.center.dy, queue.center.dy);
-          expect(queue.bottom, lessThanOrEqualTo(progress.top));
-          expect(progress.bottom, lessThanOrEqualTo(capsule.top));
+          expect(progress.bottom, lessThanOrEqualTo(mode.top));
+          expect(queue.bottom, lessThanOrEqualTo(capsule.top));
           expect(homePlayButton.center.dx, closeTo(capsule.center.dx, .001));
           expect(homePlayButton.center.dy, capsule.center.dy);
           expect(capsule.center.dx, closeTo(progress.center.dx, .001));
@@ -528,7 +529,7 @@ void main() {
           expect(queue.right, controls.right);
           final progress = tester.getRect(find.byType(Progress));
           expect(progress.left, controls.left);
-          expect(progress.top, greaterThanOrEqualTo(queue.bottom));
+          expect(progress.bottom, lessThanOrEqualTo(queue.top));
           expect(mode.left, controls.left);
           expect(progress.right, controls.right);
           final cover = tester.getRect(
@@ -536,7 +537,7 @@ void main() {
           );
           expect(cover.right, lessThanOrEqualTo(controls.right));
           expect(cover.bottom, lessThan(progress.top));
-          expect(find.text('歌词'), findsOneWidget);
+          expect(find.bySemanticsLabel('歌词'), findsOneWidget);
           expect(find.text('正在播放'), findsOneWidget);
           expect(find.text('播放队列'), findsNothing);
           expect(playbackQueue.hitTestable(), findsOneWidget);
@@ -552,6 +553,14 @@ void main() {
         expect(find.byTooltip('关闭播放队列'), findsOneWidget);
         if (wide) {
           expect(find.byTooltip('下移'), findsNothing);
+          final remove = find.byTooltip('移出队列');
+          expect(remove, findsOneWidget);
+          await tester.tap(remove);
+          await tester.pumpAndSettle();
+          expect(remove, findsNothing);
+          await tester.tap(find.text('撤销'));
+          await tester.pumpAndSettle();
+          expect(remove, findsOneWidget);
           await tester.tap(find.text('调整顺序'));
           await tester.pumpAndSettle();
         }
