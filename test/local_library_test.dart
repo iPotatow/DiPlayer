@@ -109,6 +109,36 @@ class FakePlayerHost {
 }
 
 void main() {
+  testWidgets(
+    'Local daily mix starts playback and favorites remain reachable',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final host = FakePlayerHost(tester);
+      await tester.pumpWidget(const DiPlayer());
+      await tester.pump();
+      await host.library(
+        tracks: [
+          for (var i = 0; i < 40; i++) {...songs.first, 'id': 'local-$i'},
+        ],
+      );
+      await tester.pumpAndSettle();
+      for (final label in ['每日推荐', '私人漫游']) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        final order =
+            jsonDecode(host.called('save').last.arguments as String)['order']
+                as List;
+        expect(order.toSet(), hasLength(label == '每日推荐' ? 30 : 40));
+        expect(host.called('load').last.arguments, containsPair('play', true));
+      }
+      await tester.tap(find.text('我的收藏'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('返回歌单'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final car in [false, true]) {
     testWidgets('Keeps the seek track in place across 10:00 (car=$car)', (
       tester,
@@ -132,7 +162,9 @@ void main() {
     });
   }
 
-  testWidgets('Home plays a recent song without leaving the page', (tester) async {
+  testWidgets('Home plays a recent song without leaving the page', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -150,7 +182,10 @@ void main() {
     final row = find.descendant(of: history, matching: find.text('公路'));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    expect(find.descendant(of: history, matching: find.byType(ListTile)), findsNWidgets(2));
+    expect(
+      find.descendant(of: history, matching: find.byType(Artwork)),
+      findsNWidgets(2),
+    );
     await tester.tap(row);
     await tester.pump();
     expect(host.called('load').last.arguments, containsPair('id', 'c'));

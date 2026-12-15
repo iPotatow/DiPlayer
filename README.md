@@ -8,7 +8,7 @@
 
 [下载 DiPlayer ARM64](https://github.com/iPotatow/DiPlayer/releases/latest)
 
-支持在线更新的版本可从车机首页打开「检查更新」，无需输入口令。安装由 Android 系统确认。
+支持在线更新的版本可从设置页打开「检查更新」，无需输入口令。安装由 Android 系统确认。
 
 ARM64 包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车机。从新版开始，DiPlayer 使用应用 ID `com.diplayer.music`，安装时会与迁移前的版本并存，需要重新授权音乐目录。界面按 **1920 × 1080 横屏**设计。
 
@@ -18,9 +18,9 @@ ARM64 包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车�
 
 ## 车机界面
 
-![DiPlayer 横屏首页，左侧是播放控制，右侧是 U 盘曲库](assets/features.webp)
+![DiPlayer 轻盈曲库首页，左侧导航和底部播放栏](assets/studio.webp)
 
-*当前源码的 1080p 界面，使用示例曲库渲染。*
+*0.3.0 的 Flutter 渲染示例，使用无封面的本地测试曲库。每日推荐从本地曲库按日期打乱选取最多 30 首，私人漫游随机播放本地曲库。*
 
 [车机界面审查与验证范围](docs/car-ui-review.md)
 

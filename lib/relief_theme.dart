@@ -2,22 +2,22 @@ import 'package:flutter/material.dart';
 
 import 'deck_icons.dart';
 
-const paper = Color(0xfff5f6f8);
-const accent = Color(0xff239561);
-const accentInk = Color(0xff116b46);
-const accentSurface = Color(0xff168052);
+const paper = Color(0xfff8f9fd);
+const accent = Color(0xff7567ff);
+const accentInk = Color(0xff5545dc);
+const accentSurface = Color(0xff191a21);
 const surface = Colors.white;
 const reliefSurface = surface;
 const reliefShadow = Color(0x0c182337);
-const ink = Color(0xff19212e);
-const muted = Color(0xff5f6670);
+const ink = Color(0xff181922);
+const muted = Color(0xff686b7c);
 const accentOutline = accentInk;
-const selected = Color(0xffe1f4ea);
-const highlight = Color(0xffedf8f2);
-const line = Color(0xffe4e7eb);
-const surfaceOutline = Color(0xffe8eced);
-const carPageGutter = 18.0;
-const carSectionTop = 10.0;
+const selected = Color(0xffe3dfff);
+const highlight = Color(0xfff0efff);
+const line = Color(0xffe6e7ef);
+const surfaceOutline = Color(0xffe9eaf2);
+const carPageGutter = 24.0;
+const carSectionTop = 18.0;
 
 class DeckBackdrop extends StatelessWidget {
   const DeckBackdrop({super.key});
@@ -89,7 +89,7 @@ BoxDecoration relief(double radius, {Color color = reliefSurface}) =>
       color: color,
       borderRadius: BorderRadius.circular(radius),
       boxShadow: const [
-        BoxShadow(color: reliefShadow, blurRadius: 8, offset: Offset(0, 3)),
+        BoxShadow(color: reliefShadow, blurRadius: 16, offset: Offset(0, 3)),
       ],
     );
 
@@ -108,7 +108,7 @@ BoxDecoration playbackRelief({
       blurRadius: depth * 2.3,
     ),
     BoxShadow(
-      color: const Color(0x1818352a),
+      color: const Color(0x14183468),
       offset: Offset(depth, depth),
       blurRadius: depth * 2.3,
     ),
@@ -119,7 +119,7 @@ class ReliefPanel extends StatelessWidget {
   const ReliefPanel({
     required this.child,
     this.padding = EdgeInsets.zero,
-    this.radius = 20,
+    this.radius = 16,
     this.raised = true,
     super.key,
   });
@@ -152,8 +152,8 @@ Widget heading(String text, {double size = 24}) => Text(
   style: TextStyle(
     color: ink,
     fontSize: size,
-    fontWeight: FontWeight.w800,
-    letterSpacing: -.6,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -.25,
   ),
 );
 
@@ -202,11 +202,15 @@ class DeckStatus extends StatelessWidget {
 }
 
 // Keep the shell fixed and use the same hierarchy in local and cloud pages.
-const deckTitleSize = 29.0;
-const deckSectionSize = 23.0;
+const deckTitleSize = 26.0;
+const deckSectionSize = 21.0;
 const deckRowHeight = 64.0;
 const deckActionSize = 48.0;
-const deckActionStyle = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
+const deckActionStyle = TextStyle(
+  fontFamily: 'Roboto',
+  fontSize: 15,
+  fontWeight: FontWeight.w600,
+);
 const deckMetaStyle = TextStyle(color: muted, fontSize: 15);
 
 Widget deckRowTitle(String label) => Text(
@@ -304,7 +308,9 @@ class DeckCollectionHeader extends StatelessWidget {
             ],
             Expanded(child: titleBlock),
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: bounds.maxWidth * (artwork == null ? .57 : .43)),
+              constraints: BoxConstraints(
+                maxWidth: bounds.maxWidth * (artwork == null ? .57 : .43),
+              ),
               child: actions,
             ),
           ],
@@ -315,7 +321,11 @@ class DeckCollectionHeader extends StatelessWidget {
 }
 
 class DeckListPanel extends StatelessWidget {
-  const DeckListPanel({required this.child, this.transparent = false, super.key});
+  const DeckListPanel({
+    required this.child,
+    this.transparent = false,
+    super.key,
+  });
   final bool transparent;
   final Widget child;
 

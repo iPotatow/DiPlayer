@@ -354,7 +354,7 @@ class _KugouPageState extends State<KugouPage> {
                   Container(
                     margin: const EdgeInsets.only(top: 14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: surface,
                       border: Border.all(color: surfaceOutline),
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -752,7 +752,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
             constraints: const BoxConstraints(minHeight: deckActionSize),
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
-              border: Border.all(color: line),
+              border: Border.all(color: surfaceOutline),
               borderRadius: BorderRadius.circular(24),
             ),
             child: Row(
