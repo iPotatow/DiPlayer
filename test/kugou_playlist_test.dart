@@ -513,10 +513,13 @@ class _PlaylistApi extends KugouPlaylistApi {
     KugouSong song,
     String destination, {
     required String playlistName,
+    KugouSession? cloudSession,
+    bool cloudOnly = false,
     KugouDownloadQuality quality = KugouDownloadQuality.standard,
   }) async {
     expect(destination, 'content://test/tree/usb');
     expect(playlistName, '我的自建歌单');
+    expect(cloudSession, isNotNull);
     downloaded.add((song.title, quality));
     await downloadGate;
     if (song.title != '测试曲目') throw const KugouException('酷狗未提供完整 MP3。');
