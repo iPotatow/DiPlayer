@@ -78,6 +78,9 @@ void main() {
   const expectedLrc = '[00:01.250]同步歌词';
   for (final outcome in [
     'complete',
+    'cloud',
+    'cloud-fallback',
+    'cloud-only-miss',
     'partial',
     'fallback',
     'preferred',
@@ -119,7 +122,9 @@ void main() {
                         'hash': hash.toUpperCase(),
                         'timelength': 30000,
                         'audio_id': 99,
-                        'hash_320': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                        'hash_320': outcome == 'cloud'
+                            ? '08d6c05a21512a79a1dfeb9d2a8f262f'
+                            : 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
                         'hash_flac': 'cccccccccccccccccccccccccccccccc',
                       },
                     },
@@ -127,6 +132,15 @@ void main() {
                 },
               }),
             );
+          case '/bsstrackercdngz/v2/query_musicclound_url':
+            expect(request.uri.queryParameters['token'], 'test-token');
+            expect(request.uri.queryParameters['userid'], '123');
+            expect(request.uri.queryParameters['hash'], outcome == 'cloud'
+                ? '08d6c05a21512a79a1dfeb9d2a8f262f' : hash);
+            response.write(jsonEncode({
+              'status': 1,
+              'url': ['https://cdn.kugou.com/audio.mp3'],
+            }));
           case '/audio.mp3':
           case '/audio.flac':
             audioRequests++;
@@ -280,7 +294,7 @@ void main() {
             if (outcome == 'usb-failed') {
               throw PlatformException(code: 'usb_write');
             }
-            expect(requestedQualities.last, switch (args['quality']) {
+            if (outcome != 'cloud') expect(requestedQualities.last, switch (args['quality']) {
               '128' => '128k',
               '320' => '320k',
               _ => 'flac',
@@ -327,8 +341,24 @@ void main() {
           destination!,
           playlistName: '歌单',
           quality: quality,
+          cloudSession: outcome.startsWith('cloud') ? session : null,
+          cloudOnly: outcome == 'cloud-only-miss',
         );
-        if (outcome == 'complete') {
+        if (outcome == 'cloud') {
+          expect(await download(KugouDownloadQuality.high),
+              KugouDownloadResult.savedViaCloud);
+          expect(requestedQualities, isEmpty);
+          expect(exported, 1);
+        } else if (outcome == 'cloud-fallback') {
+          expect(await download(), KugouDownloadResult.saved);
+          expect(requestedQualities, ['128k']);
+          expect(exported, 1);
+        } else if (outcome == 'cloud-only-miss') {
+          await expectLater(download(), throwsA(isA<KugouException>()));
+          expect(requestedQualities, isEmpty);
+          expect(validated, 0);
+          expect(exported, 0);
+        } else if (outcome == 'complete') {
           for (final quality in KugouDownloadQuality.values) {
             expect(await download(quality), KugouDownloadResult.saved);
             expect(await download(quality), KugouDownloadResult.alreadySaved);
@@ -369,6 +399,7 @@ void main() {
         }
         expect(audioRequests, switch (outcome) {
           'complete' => 3,
+          'cloud-fallback' => 2,
           'unavailable' || 'both-failed' => 0,
           _ => 1,
         });

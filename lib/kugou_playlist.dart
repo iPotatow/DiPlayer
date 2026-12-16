@@ -86,7 +86,7 @@ typedef LxDownloadSource = ({
   List<KugouDownloadQuality> qualities,
 });
 
-enum KugouDownloadResult { saved, savedViaBackup, alreadySaved }
+enum KugouDownloadResult { saved, savedViaCloud, savedViaBackup, alreadySaved }
 
 typedef KugouQr = ({String key, Uint8List image});
 typedef KugouQrResult = ({KugouQrStatus status, KugouSession? session});
@@ -257,10 +257,61 @@ class KugouPlaylistApi {
   Future<void> refreshDownloads(String destination) =>
       _offline.invokeMethod<void>('refresh', destination);
 
+  // Resolve the selected edition on demand. Never send the login to the CDN.
+  Future<Uri> _cloudUrl(
+    KugouSession session,
+    KugouSong song,
+    String hash,
+  ) async {
+    const pid = '20026';
+    const salt = 'ebd1ac3134c880bda6a2194537843caa0162e2e7';
+    final bytes = await _exchange(
+      _gateway,
+      '/bsstrackercdngz/v2/query_musicclound_url',
+      session: session,
+      params: {
+        'hash': hash,
+        'ssa_flag': 'is_fromtrack',
+        'version': '20102',
+        'ssl': '1',
+        'album_audio_id': song.audioId,
+        'audio_id': song.songId,
+        'pid': pid,
+        'kv_id': '2',
+        'key': _md5('musicclound$hash$pid$salt'),
+        'bucket': 'musicclound',
+        'name': '',
+        'with_res_tag': '0',
+      },
+    );
+    final root = _decode(utf8.decode(bytes));
+    final data = root['data'];
+    final result = data is Map<String, dynamic> ? data : root;
+    final urls = result['url'] ?? result['urls'];
+    if ((_number(root['error_code'] ?? root['errcode']) ?? 0) == 0 &&
+        (_number(root['status']) ?? 1) == 1) {
+      for (final value in urls is List ? urls : [urls]) {
+        if (value is! String) continue;
+        final uri = Uri.tryParse(value);
+        if (uri != null &&
+            uri.scheme == 'https' &&
+            uri.userInfo.isEmpty &&
+            (uri.host.endsWith('.kugou.com') ||
+                uri.host.endsWith('.kugou.net') ||
+                uri.host.endsWith('.kgimg.com'))) {
+          return uri;
+        }
+      }
+    }
+    throw const KugouException('私人云盘没有返回该音质的可用地址。');
+  }
+
   Future<KugouDownloadResult> download(
     KugouSong song,
     String destination, {
     required String playlistName,
+    KugouSession? cloudSession,
+    bool cloudOnly = false,
     KugouDownloadQuality quality = KugouDownloadQuality.standard,
   }) async {
     if (!song.canDownload) throw const KugouException('曲目缺少有效的音频 ID。');
@@ -276,6 +327,33 @@ class KugouPlaylistApi {
     if (directory == null) throw const KugouException('无法创建下载临时文件。');
 
     var writing = false;
+    if (cloudSession != null) {
+      final edition = song.qualities[quality.lxType]?['hash'] ??
+          (quality == KugouDownloadQuality.standard ? hash : null);
+      try {
+        if (edition is! String || !KugouSong._hashPattern.hasMatch(edition)) {
+          throw const KugouException('歌单缺少该音质的文件哈希。');
+        }
+        final digest = edition.toLowerCase();
+        final url = await _cloudUrl(cloudSession, song, digest);
+        await _saveAudio(
+          Directory(directory), destination, playlistName, hash, url, song,
+          quality, () => writing = true, expectedHash: digest,
+        );
+        return KugouDownloadResult.savedViaCloud;
+      } on Exception catch (error) {
+        if (writing || error is FileSystemException ||
+            error is PlatformException && error.code != 'invalid_audio') {
+          rethrow;
+        }
+        if (cloudOnly) {
+          if (error is KugouException) rethrow;
+          throw const KugouException('私人云盘下载失败，请检查登录状态和网络。');
+        }
+      }
+    } else if (cloudOnly) {
+      throw const KugouException('请先登录酷狗。');
+    }
     final preferred = !_backupOnly && _preferBackup
         ? await _availableBackup()
         : null;
@@ -353,8 +431,9 @@ class KugouPlaylistApi {
     Uri url,
     KugouSong song,
     KugouDownloadQuality quality,
-    void Function() beforeWrite,
-  ) async {
+    void Function() beforeWrite, {
+    String? expectedHash,
+  }) async {
     const timeout = Duration(seconds: 15);
     final temporary = await staging.createTemp('.download-');
     try {
@@ -394,6 +473,10 @@ class KugouPlaylistApi {
       }
       if (written == 0 || expectedBytes >= 0 && written != expectedBytes) {
         throw const KugouException('音频下载不完整，请重试。');
+      }
+      if (expectedHash != null &&
+          (await md5.bind(file.openRead()).single).toString() != expectedHash) {
+        throw const KugouException('云盘文件与所选音质的哈希不符。');
       }
       final length = await _offline.invokeMethod<int>('audioDuration', {
         'path': file.path,

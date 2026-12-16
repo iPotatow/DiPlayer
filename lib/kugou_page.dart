@@ -431,6 +431,11 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   String? _knownDestination;
   LxDownloadSource? _knownSource;
 
+  bool _cloudOnly = false;
+  List<KugouDownloadQuality> get _offered => _cloudOnly
+      ? KugouDownloadQuality.values
+      : _downloadSource?.qualities ?? KugouDownloadQuality.values;
+
   LxDownloadSource? get _downloadSource =>
       widget.downloadSettings?.source ?? _source;
   bool get _sourceBusy => widget.downloadSettings?.loading ?? _loadingSource;
@@ -450,14 +455,14 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
 
   KugouDownloadQuality? get _supportedPreference {
     final preferred = widget.downloadSettings?.quality ?? _preferredQuality;
-    return _downloadSource?.qualities.contains(preferred) == true
+    return _offered.contains(preferred)
         ? preferred
         : null;
   }
 
   KugouDownloadQuality get _quality =>
       _supportedPreference ??
-      _highestQuality(_downloadSource?.qualities ?? const []) ??
+      _highestQuality(_offered) ??
       KugouDownloadQuality.lossless;
 
   @override
@@ -599,7 +604,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   }
 
   Future<void> _download({KugouSong? single}) async {
-    if (_busy || _sourceBusy || _downloadSource == null) return;
+    if (_busy || _sourceBusy) return;
     final settings = widget.downloadSettings;
     if (settings != null && !settings.beginDownload()) return;
     final quality = _quality;
@@ -613,14 +618,19 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     String? destination;
     final failures = _failures.putIfAbsent(quality, () => {});
     var page = 1;
-    var saved = 0, existing = 0, failed = 0, viaBackup = 0;
+    var saved = 0, existing = 0, failed = 0, viaBackup = 0, viaCloud = 0;
     final seen = <String>{};
     String? error;
     try {
-      final source = await widget.api.downloadSource();
-      if (source == null || !source.qualities.contains(quality)) {
-        throw const KugouException('请填写支持所选音质的洛雪音源链接。');
+      LxDownloadSource? source;
+      if (!_cloudOnly) {
+        try {
+          source = await widget.api.downloadSource();
+        } on Exception {
+          // Cloud downloads remain available when LX cannot initialize.
+        }
       }
+      final offered = source?.qualities ?? KugouDownloadQuality.values;
       if (_stop || !mounted) return;
       var tracks = single == null
           ? await _fetch(page)
@@ -641,7 +651,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           final key = song.hash.toLowerCase();
           if (song.canDownload && !seen.add(key)) continue;
           final actualQuality = automatic
-              ? _highestQuality(source.qualities, song: song) ?? quality
+              ? _highestQuality(offered, song: song) ?? quality
               : quality;
           final statusKey = (key, quality);
           final failureKey = song.canDownload
@@ -658,9 +668,15 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
               destination,
               playlistName: widget.playlist.name,
               quality: actualQuality,
+              cloudSession: widget.session,
+              cloudOnly: _cloudOnly || !offered.contains(actualQuality) || source == null,
             );
             failures.remove(failureKey);
             switch (result) {
+              case KugouDownloadResult.savedViaCloud:
+                saved++;
+                viaCloud++;
+                _status[statusKey] = '${actualQuality.label} 已下载 · 私人云盘';
               case KugouDownloadResult.saved:
               case KugouDownloadResult.savedViaBackup:
                 final usedBackup = result == KugouDownloadResult.savedViaBackup;
@@ -707,8 +723,9 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         setState(() {
           _active = null;
           _busy = false;
+          final cloudNote = viaCloud > 0 ? ' · 云盘 $viaCloud 首' : '';
           final backupNote = viaBackup > 0 ? ' · 备用源 $viaBackup 首' : '';
-          final summary = '已保存 $saved 首 · 已存在 $existing 首 · 失败 $failed 首$backupNote';
+          final summary = '已保存 $saved 首 · 已存在 $existing 首 · 失败 $failed 首$cloudNote$backupNote';
           if (error != null) {
             _message = _batch && saved + existing + failed > 0
                 ? '$summary · $error'
@@ -735,9 +752,27 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     final canDownload =
         !_busy &&
         !_sourceBusy &&
-        widget.downloadSettings?.locked != true &&
-        _downloadSource != null;
+        widget.downloadSettings?.locked != true;
     final settings = [
+      PopupMenuButton<bool>(
+        tooltip: '下载来源',
+        enabled: !_busy,
+        initialValue: _cloudOnly,
+        onSelected: (only) => setState(() {
+          _cloudOnly = only;
+          _message = null;
+          _status.clear();
+          _failures.clear();
+        }),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: false, child: Text('云盘优先，失败后使用洛雪')),
+          PopupMenuItem(value: true, child: Text('仅用私人云盘')),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(_cloudOnly ? '仅用云盘 ▾' : '云盘优先 ▾'),
+        ),
+      ),
       if (widget.downloadSettings == null) ...[
         OutlinedButton(
           onPressed: _busy || _sourceBusy ? null : _editSourceUrl,
@@ -750,7 +785,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           onSelected: (quality) => setState(() => _preferredQuality = quality),
           itemBuilder: (_) => [
             for (final quality
-                in _source?.qualities ?? <KugouDownloadQuality>[])
+                in _offered)
               PopupMenuItem(value: quality, child: Text(quality.label)),
           ],
           child: Container(
@@ -787,7 +822,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         canGoBack: !_busy,
         source: _sourceBusy
             ? '酷狗 · 正在准备音源…'
-            : '酷狗 · ${_downloadSource?.name ?? '未设置音源'} · 保存到 $_target',
+            : '酷狗 · ${_cloudOnly || _downloadSource == null ? '私人云盘' : '云盘 → ${_downloadSource?.name}'} · 保存到 $_target',
         actions: inlineSettings ? settings : const [],
         primary: FilledButton.icon(
           onPressed: canDownload ? _confirmBatch : null,
