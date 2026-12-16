@@ -13,6 +13,7 @@ Future<String?> showDownloadSourceEditor(
   BuildContext context,
   String? initialUrl, {
   bool backup = false,
+  DownloadSettings? settings,
 }) {
   final form = GlobalKey<FormState>();
   var value = initialUrl ?? '';
@@ -34,7 +35,7 @@ Future<String?> showDownloadSourceEditor(
             initialValue: value,
             decoration: InputDecoration(
               labelText: 'HTTPS 链接',
-              helperText: backup ? '主源失败时仅重试相同音质，请使用可信脚本' : null,
+              helperText: backup ? '仅在同音质间切换，请使用可信脚本' : null,
               helperMaxLines: 2,
             ).withoutAndroidHover(context),
             keyboardType: TextInputType.url,
@@ -57,6 +58,19 @@ Future<String?> showDownloadSourceEditor(
           ),
         ),
         actions: [
+          if (settings != null)
+            TextButton(
+              onPressed: () => settings.showCheck(context),
+              child: const Text('检测已保存音源'),
+            ),
+          if (settings != null && initialUrl != null)
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                unawaited(settings.flipPriority());
+              },
+              child: Text(settings.prefersBackup ? '改为主源优先' : '改为备用源优先'),
+            ),
           if (backup && initialUrl != null)
             TextButton(
               onPressed: () => Navigator.of(context).pop(''),
@@ -141,6 +155,48 @@ class DownloadSettings extends ChangeNotifier {
     }
     _source = source;
   });
+
+  bool get prefersBackup => _api.prefersBackup;
+
+  Future<void> flipPriority() => _save(() => _api.preferBackup(!prefersBackup));
+
+  Future<void> showCheck(BuildContext context) async {
+    String describe(LxDownloadSource? slot) =>
+        slot == null ? '未设置' : slot.qualities.map((q) => q.label).join(' / ');
+    final checks = Future.wait([
+      _api.checkScript(backup: false),
+      if (_backup != null) _api.checkScript(backup: true),
+    ]);
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('已保存音源检测'),
+        scrollable: true,
+        content: FutureBuilder<List<String>>(
+          future: checks,
+          builder: (_, snapshot) {
+            final data = snapshot.data;
+            final primary = _source?.url == null ? null : _source;
+            return Text([
+              '主源 · ${primary == null ? "未加载" : describe(primary)}',
+              data?.first ?? '检测中…',
+              '',
+              '备用源 · ${describe(_backup)}',
+              if (_backup != null) data?.last ?? '检测中…',
+              '',
+              '仅检查脚本链接及声明音质，不验证单曲可用性。',
+            ].join('\n'));
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> readBackup() => _save(() async {
     _backup = await _api.backupSource();
@@ -273,6 +329,7 @@ class _SettingsPageState extends State<SettingsPage> {
       context,
       widget.download.backup?.url,
       backup: true,
+      settings: widget.download,
     );
     if (mounted && url != null) await widget.download.changeBackup(url);
   }
@@ -383,7 +440,7 @@ class _SettingsPageState extends State<SettingsPage> {
               action: defaultTargetPlatform == TargetPlatform.android
                   ? TextButton(
                       onPressed: download.locked ? null : _editBackup,
-                      child: const Text('备用音源'),
+                      child: Text(download.prefersBackup ? '备用源优先' : '备用音源'),
                     )
                   : null,
             ),

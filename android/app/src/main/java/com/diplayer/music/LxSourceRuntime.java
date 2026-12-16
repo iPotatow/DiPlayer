@@ -90,13 +90,41 @@ final class LxSourceRuntime {
                 return;
             }
             switch (call.method) {
+                case "checkScript": {
+                    final String address = sourceUrl;
+                    final String loaded = script;
+                    if (qualities == null || loaded == null || !validSourceUrl(address)) {
+                        result.success("未加载");
+                        return;
+                    }
+                    worker.execute(() -> {
+                        long begin = System.nanoTime();
+                        try {
+                            byte[] remote = fetchScript(address);
+                            boolean same = MessageDigest.isEqual(remote, loaded.getBytes(StandardCharsets.UTF_8));
+                            long ms = (System.nanoTime() - begin) / 1_000_000L;
+                            main.post(() -> result.success((same ? "内容一致" : "远端已变更") + " · " + ms + " ms"));
+                        } catch (Exception error) {
+                            main.post(() -> result.success("链接不可用"));
+                        }
+                    });
+                    break;
+                }
+                case "preferBackup":
+                    if (!secondary || !prefs.contains(USER_SCRIPT)) {
+                        result.error("lx_source", "请先保存备用音源。", null);
+                        return;
+                    }
+                    prefs.edit().putBoolean("preferred", Boolean.TRUE.equals(call.argument("enabled"))).apply();
+                    result.success(null);
+                    break;
                 case "clearBackup":
                     if (!secondary) {
                         result.notImplemented();
                         return;
                     }
                     destroyView();
-                    prefs.edit().remove(USER_SCRIPT).remove(USER_URL).apply();
+                    prefs.edit().remove(USER_SCRIPT).remove(USER_URL).remove("preferred").apply();
                     script = null;
                     sourceUrl = null;
                     result.success(null);
@@ -377,6 +405,8 @@ final class LxSourceRuntime {
         Map<String, Object> info = new HashMap<>();
         info.put("name", builtIn ? "Hello World" : scriptInfo.optString("name"));
         info.put("qualities", qualities);
+        SharedPreferences fallback = backup == null ? prefs : backup.prefs;
+        info.put("preferBackup", fallback.getBoolean("preferred", false));
         if (sourceUrl != null) info.put("url", sourceUrl);
         return info;
     }

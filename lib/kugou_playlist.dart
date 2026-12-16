@@ -146,6 +146,24 @@ class KugouPlaylistApi {
   static const _lx = MethodChannel('diplayer/lx-source');
   static const _backup = MethodChannel('diplayer/lx-source-backup');
   bool _backupOnly = false;
+  bool _preferBackup = false;
+  bool get prefersBackup => _preferBackup;
+
+  Future<String> checkScript({required bool backup}) async {
+    final channel = backup ? _backup : _lx;
+    try {
+      return await channel.invokeMethod<String>('checkScript') ?? '未加载';
+    } on PlatformException {
+      return '检测失败';
+    } on MissingPluginException {
+      return '当前平台不支持';
+    }
+  }
+
+  Future<void> preferBackup(bool enabled) async {
+    await _backup.invokeMethod<void>('preferBackup', {'enabled': enabled});
+    _preferBackup = enabled;
+  }
   static const _loginHost = 'login-user.kugou.com';
   static const _gateway = 'gateway.kugou.com';
   static const _cloudRouter = 'cloudlist.service.kugou.com';
@@ -205,6 +223,7 @@ class KugouPlaylistApi {
       url == null ? null : {'url': url},
     );
     if (source == null) return null;
+    _preferBackup = source['preferBackup'] == true;
     final offered = source['qualities'];
     return (
       name: _field(source['name']) ?? '洛雪自定义音源',
@@ -257,7 +276,10 @@ class KugouPlaylistApi {
     if (directory == null) throw const KugouException('无法创建下载临时文件。');
 
     var writing = false;
-    var viaBackup = _backupOnly;
+    final preferred = !_backupOnly && _preferBackup
+        ? await _availableBackup()
+        : null;
+    var viaBackup = _backupOnly || preferred?.qualities.contains(quality) == true;
     Future<void> attempt(MethodChannel channel) async {
       final address = await channel.invokeMethod<String>('resolve', {
         'quality': quality.lxType,
@@ -283,7 +305,7 @@ class KugouPlaylistApi {
     }
 
     try {
-      await attempt(_backupOnly ? _backup : _lx);
+      await attempt(viaBackup ? _backup : _lx);
     } on Exception catch (error) {
       // Never repeat a USB write, even when the platform reports an audio error.
       final retryable = error is KugouException ||
@@ -294,10 +316,29 @@ class KugouPlaylistApi {
           error is PlatformException &&
               (error.code == 'lx_source' || error.code == 'invalid_audio');
       if (writing || _backupOnly || !retryable) rethrow;
-      final backup = await _availableBackup();
-      if (backup == null || !backup.qualities.contains(quality)) rethrow;
-      viaBackup = true;
-      await attempt(_backup);
+      if (!viaBackup) {
+        final backup = preferred ?? await _availableBackup();
+        if (backup == null || !backup.qualities.contains(quality)) rethrow;
+      }
+      viaBackup = !viaBackup;
+      try {
+        await attempt(viaBackup ? _backup : _lx);
+      } on Exception catch (second) {
+        if (writing || second is FileSystemException) rethrow;
+        String reason(Exception failure) => switch (failure) {
+          TimeoutException() => '请求超时',
+          IOException() => '网络异常',
+          PlatformException(code: 'invalid_audio') => '音频校验失败',
+          PlatformException(:final message?) => message,
+          KugouException(:final message) => message,
+          _ => '解析失败',
+        };
+        final firstName = viaBackup ? '主源' : '备用源';
+        final nextName = viaBackup ? '备用源' : '主源';
+        throw KugouException(
+          '$firstName：${reason(error)} · $nextName：${reason(second)}',
+        );
+      }
     }
     return viaBackup
         ? KugouDownloadResult.savedViaBackup

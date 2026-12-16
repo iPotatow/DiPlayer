@@ -80,6 +80,8 @@ void main() {
     'complete',
     'partial',
     'fallback',
+    'preferred',
+    'both-failed',
     'unavailable',
     'wrong-format',
     'cancelled',
@@ -176,16 +178,23 @@ void main() {
       var backupChecks = 0;
       var backupAttempts = 0;
       binding.defaultBinaryMessenger.setMockMethodCallHandler(backup, (call) async {
+        if (call.method == 'preferBackup') {
+          expect((call.arguments as Map)['enabled'], isTrue);
+          return null;
+        }
         if (call.method == 'source') {
           backupChecks++;
           return {
             'name': '备用源',
-            'qualities': [if (outcome == 'fallback') '128k' else '320k'],
+            'preferBackup': outcome == 'preferred',
+            'qualities': [if (['fallback', 'preferred', 'both-failed'].contains(outcome)) '128k' else '320k'],
           };
         }
         expect(call.method, 'resolve');
         expect((call.arguments as Map)['quality'], '128k');
         backupAttempts++;
+        if (outcome == 'both-failed') throw PlatformException(code: 'lx_source', message: '脚本异常');
+        if (outcome == 'preferred') requestedQualities.add('128k');
         return 'https://backup.example.test/audio.mp3';
       });
       addTearDown(
@@ -210,7 +219,7 @@ void main() {
           'cccccccccccccccccccccccccccccccc',
         );
         expect(payload.containsKey('token'), isFalse);
-        if (outcome == 'unavailable' || outcome == 'fallback') return null;
+        if (['unavailable', 'fallback', 'both-failed'].contains(outcome)) return null;
         return 'https://cdn.example.test/audio.${quality == 'flac' ? 'flac' : 'mp3'}';
       });
       addTearDown(
@@ -327,7 +336,12 @@ void main() {
           expect(validated, 3);
           expect(exported, 3);
           expect(savedOnUsb, {'128', '320', 'flac'});
-        } else if (outcome == 'fallback') {
+        } else if (outcome == 'both-failed') {
+          await expectLater(download(), throwsA(isA<KugouException>()
+              .having((e) => e.message, 'details', contains('备用源：脚本异常'))));
+          expect(exported, 0);
+        } else if (outcome == 'fallback' || outcome == 'preferred') {
+          if (outcome == 'preferred') await api.preferBackup(true);
           expect(await download(), KugouDownloadResult.savedViaBackup);
           expect(backupAttempts, 1);
           expect(exported, 1);
@@ -349,13 +363,13 @@ void main() {
           expect(exported, 0);
         }
         expect(directory.listSync(), isEmpty);
-        if (outcome != 'fallback') expect(backupAttempts, 0);
+        if (!['fallback', 'preferred', 'both-failed'].contains(outcome)) expect(backupAttempts, 0);
         if (outcome == 'usb-failed' || outcome == 'complete') {
           expect(backupChecks, 0);
         }
         expect(audioRequests, switch (outcome) {
           'complete' => 3,
-          'unavailable' => 0,
+          'unavailable' || 'both-failed' => 0,
           _ => 1,
         });
         expect(requests.containsKey('/v5/url'), isFalse);
