@@ -50,6 +50,7 @@ void main() {
   for (final outcome in [
     'complete',
     'partial',
+    'fallback',
     'unavailable',
     'wrong-format',
     'cancelled',
@@ -142,6 +143,25 @@ void main() {
         await response.close();
       });
 
+      const backup = MethodChannel('diplayer/lx-source-backup');
+      var backupChecks = 0;
+      var backupAttempts = 0;
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(backup, (call) async {
+        if (call.method == 'source') {
+          backupChecks++;
+          return {
+            'name': '备用源',
+            'qualities': [if (outcome == 'fallback') '128k' else '320k'],
+          };
+        }
+        expect(call.method, 'resolve');
+        expect((call.arguments as Map)['quality'], '128k');
+        backupAttempts++;
+        return 'https://backup.example.test/audio.mp3';
+      });
+      addTearDown(
+        () => binding.defaultBinaryMessenger.setMockMethodCallHandler(backup, null),
+      );
       binding.defaultBinaryMessenger.setMockMethodCallHandler(lx, (call) async {
         expect(call.method, 'resolve');
         final payload = call.arguments as Map;
@@ -161,7 +181,7 @@ void main() {
           'cccccccccccccccccccccccccccccccc',
         );
         expect(payload.containsKey('token'), isFalse);
-        if (outcome == 'unavailable') return null;
+        if (outcome == 'unavailable' || outcome == 'fallback') return null;
         return 'https://cdn.example.test/audio.${quality == 'flac' ? 'flac' : 'mp3'}';
       });
       addTearDown(
@@ -278,6 +298,10 @@ void main() {
           expect(validated, 3);
           expect(exported, 3);
           expect(savedOnUsb, {'128', '320', 'flac'});
+        } else if (outcome == 'fallback') {
+          expect(await download(), KugouDownloadResult.saved);
+          expect(backupAttempts, 1);
+          expect(exported, 1);
         } else if (outcome == 'usb-failed') {
           await expectLater(download(), throwsA(isA<PlatformException>()));
           expect(validated, 1);
@@ -296,6 +320,10 @@ void main() {
           expect(exported, 0);
         }
         expect(directory.listSync(), isEmpty);
+        if (outcome != 'fallback') expect(backupAttempts, 0);
+        if (outcome == 'usb-failed' || outcome == 'complete') {
+          expect(backupChecks, 0);
+        }
         expect(audioRequests, switch (outcome) {
           'complete' => 3,
           'unavailable' => 0,

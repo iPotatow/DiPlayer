@@ -71,21 +71,42 @@ final class LxSourceRuntime {
     private int resolveId;
     private boolean closed;
 
+    private final LxSourceRuntime backup;
+
     LxSourceRuntime(Activity activity, BinaryMessenger messenger) {
+        this(activity, messenger, false);
+    }
+
+    private LxSourceRuntime(Activity activity, BinaryMessenger messenger, boolean secondary) {
+        // Separate script, WebView and pending call. Only create a WebView on first use.
+        backup = secondary ? null : new LxSourceRuntime(activity, messenger, true);
+        String slot = secondary ? "lx-source-backup" : "lx-source";
         this.activity = activity;
-        prefs = activity.getSharedPreferences("lx-source", Context.MODE_PRIVATE);
-        channel = new MethodChannel(messenger, "diplayer/lx-source");
+        prefs = activity.getSharedPreferences(slot, Context.MODE_PRIVATE);
+        channel = new MethodChannel(messenger, "diplayer/" + slot);
         channel.setMethodCallHandler((call, result) -> {
             if (pending != null) {
                 result.error("lx_busy", "洛雪音源正在处理，请稍后重试。", null);
                 return;
             }
             switch (call.method) {
+                case "clearBackup":
+                    if (!secondary) {
+                        result.notImplemented();
+                        return;
+                    }
+                    destroyView();
+                    prefs.edit().remove(USER_SCRIPT).remove(USER_URL).apply();
+                    script = null;
+                    sourceUrl = null;
+                    result.success(null);
+                    break;
                 case "source":
                     if (qualities != null) result.success(sourceInfo());
                     else {
                         String saved = prefs.getString(USER_SCRIPT, null);
-                        if (saved == null) loadDefault(result);
+                        if (saved == null && secondary) result.success(null);
+                        else if (saved == null) loadDefault(result);
                         else start(saved, null, prefs.getString(USER_URL, null), false, result);
                     }
                     break;
@@ -398,6 +419,7 @@ final class LxSourceRuntime {
     }
 
     void close() {
+        if (backup != null) backup.close();
         closed = true;
         channel.setMethodCallHandler(null);
         fail("洛雪音源已关闭。");

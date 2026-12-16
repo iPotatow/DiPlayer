@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,8 +11,9 @@ import 'relief_theme.dart';
 
 Future<String?> showDownloadSourceEditor(
   BuildContext context,
-  String? initialUrl,
-) {
+  String? initialUrl, {
+  bool backup = false,
+}) {
   final form = GlobalKey<FormState>();
   var value = initialUrl ?? '';
   return showDialog<String>(
@@ -24,13 +26,16 @@ Future<String?> showDownloadSourceEditor(
       }
 
       return AlertDialog(
-        title: const Text('音源链接'),
+        title: Text(backup ? '备用音源链接' : '音源链接'),
+        scrollable: true,
         content: Form(
           key: form,
           child: TextFormField(
             initialValue: value,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'HTTPS 链接',
+              helperText: backup ? '主源失败时仅重试相同音质，请使用可信脚本' : null,
+              helperMaxLines: 2,
             ).withoutAndroidHover(context),
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
@@ -52,6 +57,11 @@ Future<String?> showDownloadSourceEditor(
           ),
         ),
         actions: [
+          if (backup && initialUrl != null)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(''),
+              child: const Text('移除备用源'),
+            ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('取消'),
@@ -73,6 +83,8 @@ class DownloadSettings extends ChangeNotifier {
   bool _saving = false;
   bool _downloading = false;
   LxDownloadSource? _source;
+  LxDownloadSource? _backup;
+  LxDownloadSource? get backup => _backup;
   KugouDownloadQuality? _quality;
   String? _destination;
   String? _error;
@@ -94,6 +106,13 @@ class DownloadSettings extends ChangeNotifier {
     _loading = true;
     _error = null;
     await Future.wait([_readSource(), _readStoredSettings()]);
+    try {
+      _backup = await _api.backupSource();
+    } on MissingPluginException {
+      // Older hosts only support the primary source.
+    } on PlatformException {
+      _error ??= '备用音源加载失败，请重新设置。';
+    }
     _loading = false;
     if (_source == null) _initialization = null;
     _changed();
@@ -122,11 +141,23 @@ class DownloadSettings extends ChangeNotifier {
   }
 
   Future<void> changeSource(String url) => _save(() async {
+    if (url == _backup?.url) throw const KugouException('主源与备用源不能相同。');
     final source = await _api.downloadSource(url: url);
     if (source == null || source.qualities.isEmpty) {
       throw const KugouException('该音源没有提供酷狗下载音质。');
     }
     _source = source;
+  });
+
+  Future<void> changeBackup(String url) => _save(() async {
+    if (url.isEmpty) {
+      await _api.clearBackup();
+      _backup = null;
+    } else {
+      if (url == _source?.url) throw const KugouException('主源与备用源不能相同。');
+      _backup = await _api.backupSource(url: url);
+    }
+    await _readSource();
   });
 
   Future<void> changeQuality(KugouDownloadQuality? value) => _save(() async {
@@ -238,6 +269,15 @@ class _SettingsPageState extends State<SettingsPage> {
     unawaited(widget.download.initialize());
   }
 
+  Future<void> _editBackup() async {
+    final url = await showDownloadSourceEditor(
+      context,
+      widget.download.backup?.url,
+      backup: true,
+    );
+    if (mounted && url != null) await widget.download.changeBackup(url);
+  }
+
   Future<void> _editSource() async {
     final url = await showDownloadSourceEditor(
       context,
@@ -341,6 +381,13 @@ class _SettingsPageState extends State<SettingsPage> {
               download.loading ? '正在读取…' : download.source?.name ?? '未设置',
               download.locked ? null : _editSource,
             ),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              _row(
+                DeckIcons.cloudPlaylist,
+                '备用音源',
+                download.backup?.name ?? '未设置',
+                download.locked ? null : _editBackup,
+              ),
             _row(
               DeckIcons.nowPlaying,
               '音质',

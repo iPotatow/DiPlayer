@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
 
 part 'kugou_download_metadata.dart';
 
@@ -144,6 +144,8 @@ int? _number(Object? value) => int.tryParse(value?.toString() ?? '');
 class KugouPlaylistApi {
   static const _offline = MethodChannel('diplayer/kugou-download');
   static const _lx = MethodChannel('diplayer/lx-source');
+  static const _backup = MethodChannel('diplayer/lx-source-backup');
+  bool _backupOnly = false;
   static const _loginHost = 'login-user.kugou.com';
   static const _gateway = 'gateway.kugou.com';
   static const _cloudRouter = 'cloudlist.service.kugou.com';
@@ -165,7 +167,40 @@ class KugouPlaylistApi {
   }
 
   Future<LxDownloadSource?> downloadSource({String? url}) async {
-    final source = await _lx.invokeMapMethod<String, dynamic>(
+    try {
+      final primary = await _loadSlot(_lx, url);
+      _backupOnly = false;
+      return primary;
+    } on PlatformException catch (error) {
+      if (url != null || error.code != 'lx_source') rethrow;
+      final secondary = await _availableBackup();
+      if (secondary == null) rethrow;
+      _backupOnly = true;
+      return (
+        name: '备用 · ${secondary.name}',
+        url: null,
+        qualities: secondary.qualities,
+      );
+    }
+  }
+
+  Future<LxDownloadSource?> backupSource({String? url}) =>
+      _loadSlot(_backup, url);
+
+  Future<void> clearBackup() => _backup.invokeMethod<void>('clearBackup');
+
+  Future<LxDownloadSource?> _availableBackup() async {
+    try {
+      return await backupSource();
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<LxDownloadSource?> _loadSlot(MethodChannel channel, String? url) async {
+    final source = await channel.invokeMapMethod<String, dynamic>(
       url == null ? 'source' : 'setSourceUrl',
       url == null ? null : {'url': url},
     );
@@ -221,26 +256,47 @@ class KugouPlaylistApi {
     final directory = await _offline.invokeMethod<String>('directory');
     if (directory == null) throw const KugouException('无法创建下载临时文件。');
 
-    final address = await _lx.invokeMethod<String>('resolve', {
-      'quality': quality.lxType,
-      'musicInfo': song.toLxMusicInfo(),
-    });
-    final url = address == null ? null : Uri.tryParse(address);
-    if (url == null ||
-        !{'http', 'https'}.contains(url.scheme) ||
-        url.host.isEmpty ||
-        url.userInfo.isNotEmpty) {
-      throw const KugouException('洛雪音源未返回有效的下载地址。');
+    var writing = false;
+    Future<void> attempt(MethodChannel channel) async {
+      final address = await channel.invokeMethod<String>('resolve', {
+        'quality': quality.lxType,
+        'musicInfo': song.toLxMusicInfo(),
+      });
+      final url = address == null ? null : Uri.tryParse(address);
+      if (url == null ||
+          !{'http', 'https'}.contains(url.scheme) ||
+          url.host.isEmpty ||
+          url.userInfo.isNotEmpty) {
+        throw const KugouException('洛雪音源未返回有效的下载地址。');
+      }
+      await _saveAudio(
+        Directory(directory),
+        destination,
+        playlistName,
+        hash,
+        url,
+        song,
+        quality,
+        () => writing = true,
+      );
     }
-    await _saveAudio(
-      Directory(directory),
-      destination,
-      playlistName,
-      hash,
-      url,
-      song,
-      quality,
-    );
+
+    try {
+      await attempt(_backupOnly ? _backup : _lx);
+    } on Exception catch (error) {
+      // Never repeat a USB write, even when the platform reports an audio error.
+      final retryable = error is KugouException ||
+          error is TimeoutException ||
+          error is SocketException ||
+          error is HttpException ||
+          error is HandshakeException ||
+          error is PlatformException &&
+              (error.code == 'lx_source' || error.code == 'invalid_audio');
+      if (writing || _backupOnly || !retryable) rethrow;
+      final backup = await _availableBackup();
+      if (backup == null || !backup.qualities.contains(quality)) rethrow;
+      await attempt(_backup);
+    }
     return KugouDownloadResult.saved;
   }
 
@@ -252,6 +308,7 @@ class KugouPlaylistApi {
     Uri url,
     KugouSong song,
     KugouDownloadQuality quality,
+    void Function() beforeWrite,
   ) async {
     const timeout = Duration(seconds: 15);
     final temporary = await staging.createTemp('.download-');
@@ -307,6 +364,7 @@ class KugouPlaylistApi {
         _optionalDownloadMetadata(() => _downloadCover(_client, song)),
         _optionalDownloadMetadata(() => _downloadLyrics(_client, song)),
       ).wait;
+      beforeWrite();
       await _offline.invokeMethod<void>('writeToUsb', {
         'destination': destination,
         'playlistName': playlistName,
