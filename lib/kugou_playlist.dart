@@ -86,7 +86,7 @@ typedef LxDownloadSource = ({
   List<KugouDownloadQuality> qualities,
 });
 
-enum KugouDownloadResult { saved, alreadySaved }
+enum KugouDownloadResult { saved, savedViaBackup, alreadySaved }
 
 typedef KugouQr = ({String key, Uint8List image});
 typedef KugouQrResult = ({KugouQrStatus status, KugouSession? session});
@@ -257,6 +257,7 @@ class KugouPlaylistApi {
     if (directory == null) throw const KugouException('无法创建下载临时文件。');
 
     var writing = false;
+    var viaBackup = _backupOnly;
     Future<void> attempt(MethodChannel channel) async {
       final address = await channel.invokeMethod<String>('resolve', {
         'quality': quality.lxType,
@@ -295,9 +296,12 @@ class KugouPlaylistApi {
       if (writing || _backupOnly || !retryable) rethrow;
       final backup = await _availableBackup();
       if (backup == null || !backup.qualities.contains(quality)) rethrow;
+      viaBackup = true;
       await attempt(_backup);
     }
-    return KugouDownloadResult.saved;
+    return viaBackup
+        ? KugouDownloadResult.savedViaBackup
+        : KugouDownloadResult.saved;
   }
 
   Future<void> _saveAudio(

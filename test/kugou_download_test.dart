@@ -44,6 +44,35 @@ void main() {
   const lx = MethodChannel('diplayer/lx-source');
   const hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
+  test('Primary initialization failure uses backup without overwriting primary', () async {
+    const backup = MethodChannel('diplayer/lx-source-backup');
+    final messenger = binding.defaultBinaryMessenger;
+    final api = KugouPlaylistApi();
+    addTearDown(api.close);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(lx, null);
+      messenger.setMockMethodCallHandler(backup, null);
+    });
+    messenger.setMockMethodCallHandler(lx, (call) async {
+      throw PlatformException(code: 'lx_source');
+    });
+    messenger.setMockMethodCallHandler(backup, (call) async {
+      expect(call.method, 'source');
+      return {
+        'name': '备用测试',
+        'url': 'https://backup.example.test/script',
+        'qualities': ['flac'],
+      };
+    });
+    final source = await api.downloadSource();
+    expect(source?.url, isNull);
+    expect(source?.qualities, [KugouDownloadQuality.lossless]);
+    await expectLater(
+      api.downloadSource(url: 'https://primary.example.test/script'),
+      throwsA(isA<PlatformException>()),
+    );
+  });
+
   const usbRoot = 'content://test.documents/tree/usb';
   const coverBytes = [0xff, 0xd8, 0xff, 0xd9];
   const expectedLrc = '[00:01.250]同步歌词';
@@ -299,7 +328,7 @@ void main() {
           expect(exported, 3);
           expect(savedOnUsb, {'128', '320', 'flac'});
         } else if (outcome == 'fallback') {
-          expect(await download(), KugouDownloadResult.saved);
+          expect(await download(), KugouDownloadResult.savedViaBackup);
           expect(backupAttempts, 1);
           expect(exported, 1);
         } else if (outcome == 'usb-failed') {

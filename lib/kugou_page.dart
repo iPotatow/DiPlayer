@@ -613,7 +613,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     String? destination;
     final failures = _failures.putIfAbsent(quality, () => {});
     var page = 1;
-    var saved = 0, existing = 0, failed = 0;
+    var saved = 0, existing = 0, failed = 0, viaBackup = 0;
     final seen = <String>{};
     String? error;
     try {
@@ -662,8 +662,12 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
             failures.remove(failureKey);
             switch (result) {
               case KugouDownloadResult.saved:
+              case KugouDownloadResult.savedViaBackup:
+                final usedBackup = result == KugouDownloadResult.savedViaBackup;
                 saved++;
-                _status[statusKey] = '${actualQuality.label} 已下载';
+                if (usedBackup) viaBackup++;
+                final suffix = usedBackup ? ' · 备用源' : '';
+                _status[statusKey] = '${actualQuality.label} 已下载$suffix';
               case KugouDownloadResult.alreadySaved:
                 existing++;
                 _status[statusKey] = '此歌单已有 ${actualQuality.label} 版本';
@@ -703,7 +707,8 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         setState(() {
           _active = null;
           _busy = false;
-          final summary = '已保存 $saved 首 · 已存在 $existing 首 · 失败 $failed 首';
+          final backupNote = viaBackup > 0 ? ' · 备用源 $viaBackup 首' : '';
+          final summary = '已保存 $saved 首 · 已存在 $existing 首 · 失败 $failed 首$backupNote';
           if (error != null) {
             _message = _batch && saved + existing + failed > 0
                 ? '$summary · $error'
