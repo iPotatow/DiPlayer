@@ -115,6 +115,12 @@ final class LxSourceRuntime {
                     if (!validSourceUrl(url)) {
                         result.error("lx_source", "请输入有效的 HTTPS 音源链接。", null);
                     } else {
+                        SharedPreferences other = activity.getSharedPreferences(
+                                secondary ? "lx-source" : "lx-source-backup", Context.MODE_PRIVATE);
+                        if (url.equals(other.getString(USER_URL, secondary ? DEFAULT_URL : null))) {
+                            result.error("lx_source", "主源与备用源不能相同。", null);
+                            return;
+                        }
                         loadRemote(url, false, result);
                     }
                     break;

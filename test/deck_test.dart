@@ -89,6 +89,25 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     expect(find.text('测试音源'), findsOneWidget);
+    const backup = MethodChannel('diplayer/lx-source-backup');
+    final backupCalls = <String>[];
+    messenger.setMockMethodCallHandler(backup, (call) async {
+      backupCalls.add(call.method);
+      if (call.method == 'clearBackup') return null;
+      return {
+        'name': '备用测试',
+        'url': 'https://backup.example.test/lx.js',
+        'qualities': ['320k'],
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(backup, null));
+    await tester.tap(find.text('备用音源'));
+    await tester.pumpAndSettle();
+    expect(find.text('备用音源链接'), findsOneWidget);
+    await tester.tap(find.text('移除备用源'));
+    await tester.pumpAndSettle();
+    expect(backupCalls, ['source', 'clearBackup']);
+    expect(find.text('测试音源'), findsOneWidget);
     expect(downloadCalls, isNot(contains('destination')));
     expect(downloadCalls, isNot(contains('chooseDestination')));
 

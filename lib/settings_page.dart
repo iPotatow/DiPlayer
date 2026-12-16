@@ -106,13 +106,6 @@ class DownloadSettings extends ChangeNotifier {
     _loading = true;
     _error = null;
     await Future.wait([_readSource(), _readStoredSettings()]);
-    try {
-      _backup = await _api.backupSource();
-    } on MissingPluginException {
-      // Older hosts only support the primary source.
-    } on PlatformException {
-      _error ??= '备用音源加载失败，请重新设置。';
-    }
     _loading = false;
     if (_source == null) _initialization = null;
     _changed();
@@ -147,6 +140,10 @@ class DownloadSettings extends ChangeNotifier {
       throw const KugouException('该音源没有提供酷狗下载音质。');
     }
     _source = source;
+  });
+
+  Future<void> readBackup() => _save(() async {
+    _backup = await _api.backupSource();
   });
 
   Future<void> changeBackup(String url) => _save(() async {
@@ -270,6 +267,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _editBackup() async {
+    await widget.download.readBackup();
+    if (!mounted) return;
     final url = await showDownloadSourceEditor(
       context,
       widget.download.backup?.url,
@@ -303,7 +302,7 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   );
 
-  Widget _row(IconData glyph, String label, String value, VoidCallback? tap) =>
+  Widget _row(IconData glyph, String label, String value, VoidCallback? tap, {Widget? action}) =>
       ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         minTileHeight: MediaQuery.sizeOf(context).height < 560 ? 50 : 68,
@@ -313,6 +312,7 @@ class _SettingsPageState extends State<SettingsPage> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (action != null) action,
             ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: (MediaQuery.sizeOf(context).width * .28)
@@ -380,14 +380,13 @@ class _SettingsPageState extends State<SettingsPage> {
               '音源',
               download.loading ? '正在读取…' : download.source?.name ?? '未设置',
               download.locked ? null : _editSource,
+              action: defaultTargetPlatform == TargetPlatform.android
+                  ? TextButton(
+                      onPressed: download.locked ? null : _editBackup,
+                      child: const Text('备用音源'),
+                    )
+                  : null,
             ),
-            if (defaultTargetPlatform == TargetPlatform.android)
-              _row(
-                DeckIcons.cloudPlaylist,
-                '备用音源',
-                download.backup?.name ?? '未设置',
-                download.locked ? null : _editBackup,
-              ),
             _row(
               DeckIcons.nowPlaying,
               '音质',
