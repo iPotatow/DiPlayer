@@ -41,11 +41,9 @@ final class LxSourceRuntime {
     private static final int MAX_REQUESTS = 8;
     private static final String USER_SCRIPT = "script";
     private static final String USER_URL = "url";
-    private static final String DEFAULT_URL =
-            "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js";
-    // Hello World 260925. Update the digest after reviewing a new upstream script.
-    private static final String DEFAULT_SHA256 = "EteiiWR7T0/4uU1LJ9BqVbfKm5vmrInGAsrCBS7O1yM=";
-    private static final String DEFAULT_SCRIPT = "helloworld." + DEFAULT_SHA256;
+    private static final String PRIMARY_URL = "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/2792bff97ef92fbc8239e1a46d782f71a646ed2e/xinglan/latest.js";
+    private static final String BACKUP_URL = "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/2792bff97ef92fbc8239e1a46d782f71a646ed2e/xinghai/latest.js";
+    private final String defaultUrl, defaultDigest, defaultScript, defaultName;
     private static final String ORIGIN = "https://lx-source.invalid/";
     private static final List<String> QUALITIES = Arrays.asList("128k", "320k", "flac");
     private static final String DOCUMENT = "<!doctype html><meta charset=utf-8>"
@@ -79,6 +77,10 @@ final class LxSourceRuntime {
 
     private LxSourceRuntime(Activity activity, BinaryMessenger messenger, boolean secondary) {
         // Separate script, WebView and pending call. Only create a WebView on first use.
+        defaultUrl = secondary ? BACKUP_URL : PRIMARY_URL;
+        defaultDigest = secondary ? "MjVL2cU54VyWzzw7vv+GLqRGsXCX60BzDtChSz9ADO4=" : "0YY0bOyPgT3ER768xNWimlrUH2LJAQLtsZbWfMhw6vI=";
+        defaultName = secondary ? "星海" : "星澜";
+        defaultScript = "lx.default." + defaultDigest;
         backup = secondary ? null : new LxSourceRuntime(activity, messenger, true);
         String slot = secondary ? "lx-source-backup" : "lx-source";
         this.activity = activity;
@@ -111,7 +113,7 @@ final class LxSourceRuntime {
                     break;
                 }
                 case "preferBackup":
-                    if (!secondary || !prefs.contains(USER_SCRIPT)) {
+                    if (!secondary || prefs.getBoolean("disabled", false)) {
                         result.error("lx_source", "请先保存备用音源。", null);
                         return;
                     }
@@ -124,7 +126,7 @@ final class LxSourceRuntime {
                         return;
                     }
                     destroyView();
-                    prefs.edit().remove(USER_SCRIPT).remove(USER_URL).remove("preferred").apply();
+                    prefs.edit().remove(USER_SCRIPT).remove(USER_URL).remove("preferred").putBoolean("disabled", true).apply();
                     script = null;
                     sourceUrl = null;
                     result.success(null);
@@ -133,7 +135,7 @@ final class LxSourceRuntime {
                     if (qualities != null) result.success(sourceInfo());
                     else {
                         String saved = prefs.getString(USER_SCRIPT, null);
-                        if (saved == null && secondary) result.success(null);
+                        if (saved == null && secondary && (prefs.getBoolean("disabled", false) || BACKUP_URL.equals(activity.getSharedPreferences("lx-source", Context.MODE_PRIVATE).getString(USER_URL, null)))) result.success(null);
                         else if (saved == null) loadDefault(result);
                         else start(saved, null, prefs.getString(USER_URL, null), false, result);
                     }
@@ -145,7 +147,7 @@ final class LxSourceRuntime {
                     } else {
                         SharedPreferences other = activity.getSharedPreferences(
                                 secondary ? "lx-source" : "lx-source-backup", Context.MODE_PRIVATE);
-                        if (url.equals(other.getString(USER_URL, secondary ? DEFAULT_URL : null))) {
+                        if (url.equals(other.getString(USER_URL, secondary ? PRIMARY_URL : (other.getBoolean("disabled", false) ? null : BACKUP_URL)))) {
                             result.error("lx_source", "主源与备用源不能相同。", null);
                             return;
                         }
@@ -178,12 +180,12 @@ final class LxSourceRuntime {
     }
 
     private void loadDefault(MethodChannel.Result result) {
-        String cached = prefs.getString(DEFAULT_SCRIPT, null);
+        String cached = prefs.getString(defaultScript, null);
         if (cached != null) {
-            start(cached, null, DEFAULT_URL, true, result);
+            start(cached, null, defaultUrl, true, result);
             return;
         }
-        loadRemote(DEFAULT_URL, true, result);
+        loadRemote(defaultUrl, true, result);
     }
 
     private void loadRemote(String url, boolean defaultSource, MethodChannel.Result result) {
@@ -193,15 +195,15 @@ final class LxSourceRuntime {
                 byte[] bytes = fetchScript(url);
                 if (defaultSource && !MessageDigest.isEqual(
                         MessageDigest.getInstance("SHA-256").digest(bytes),
-                        Base64.decode(DEFAULT_SHA256, Base64.NO_WRAP))) {
+                        Base64.decode(defaultDigest, Base64.NO_WRAP))) {
                     main.post(() -> {
-                        if (!closed) fail("Hello World 音源版本已变更，请更换音源链接或更新 DiPlayer。");
+                        if (!closed) fail(defaultName + "音源版本已变更，请更换音源链接或更新 DiPlayer。");
                     });
                     return;
                 }
                 String loaded = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                 main.post(() -> {
-                    if (!closed) start(loaded, defaultSource ? DEFAULT_SCRIPT : USER_SCRIPT,
+                    if (!closed) start(loaded, defaultSource ? defaultScript : USER_SCRIPT,
                             url, defaultSource, result);
                 });
             } catch (Exception error) {
@@ -332,7 +334,7 @@ final class LxSourceRuntime {
                 qualities = available;
                 if (saveKey != null) {
                     SharedPreferences.Editor editor = prefs.edit().putString(saveKey, script);
-                    if (USER_SCRIPT.equals(saveKey)) editor.putString(USER_URL, sourceUrl);
+                    if (USER_SCRIPT.equals(saveKey)) editor.putString(USER_URL, sourceUrl).remove("disabled");
                     editor.apply();
                     saveKey = null;
                 }
@@ -403,7 +405,7 @@ final class LxSourceRuntime {
 
     private Map<String, Object> sourceInfo() {
         Map<String, Object> info = new HashMap<>();
-        info.put("name", builtIn ? "Hello World" : scriptInfo.optString("name"));
+        info.put("name", builtIn ? defaultName : scriptInfo.optString("name"));
         info.put("qualities", qualities);
         SharedPreferences fallback = backup == null ? prefs : backup.prefs;
         info.put("preferBackup", fallback.getBoolean("preferred", false));
