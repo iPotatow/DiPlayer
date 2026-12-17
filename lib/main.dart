@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import 'album_theme.dart';
 import 'deck_icons.dart';
 import 'kugou_page.dart';
 import 'kugou_playlist.dart';
@@ -229,7 +230,32 @@ class _DeckState extends State<Deck>
     unawaited(player.start());
   }
 
+  Future<Uint8List?>? _coverRequest;
+  AlbumColors _colors = AlbumColors.fallback;
+  Color get action => _colors.action;
+
+  Future<void> _readCover(Future<Uint8List?>? request) async {
+    var colors = AlbumColors.fallback;
+    try {
+      final bytes = await request;
+      if (bytes != null) colors = await colorsFor(bytes);
+    } catch (_) {
+      // A missing or corrupt image should never interrupt playback.
+    }
+    if (!mounted || request != _coverRequest) return;
+    setState(() {
+      _colors = colors;
+    });
+  }
+
   void _update() {
+    final track = player.track;
+    final request = track == null
+        ? null : player.cover(track.id);
+    if (request != _coverRequest) {
+      _coverRequest = request;
+      unawaited(_readCover(request));
+    }
     setState(() {
       final failed = player.error != null;
       if (failed &&
@@ -409,6 +435,7 @@ class _DeckState extends State<Deck>
               fit: StackFit.expand,
               children: [
                 const DeckBackdrop(key: ValueKey('deck-backdrop')),
+                if (page == Page.playing) AlbumBackdrop(colors: _colors),
                 SafeArea(
                   child: LayoutBuilder(
                     builder: (context, bounds) {
@@ -666,10 +693,10 @@ class _DeckState extends State<Deck>
 
   ButtonStyle controlButton({bool active = false}) => IconButton.styleFrom(
     minimumSize: const Size.square(48),
-    foregroundColor: active ? Colors.white : accentInk,
-    backgroundColor: active ? accentSurface : Colors.transparent,
+    foregroundColor: active ? Colors.white : action,
+    backgroundColor: active ? action : Colors.transparent,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-  ).copyWith(overlayColor: _controlOverlay(active ? Colors.white : accentInk));
+  ).copyWith(overlayColor: _controlOverlay(active ? Colors.white : action));
 
   Widget wideNavigation() {
     const destinations = [
@@ -724,7 +751,7 @@ class _DeckState extends State<Deck>
                                 decoration: BoxDecoration(
                                   border: Border(
                                     bottom: BorderSide(
-                                      color: page == destination ? accent : Colors.transparent,
+                                      color: page == destination ? action : Colors.transparent,
                                       width: 3,
                                     ),
                                   ),
@@ -974,28 +1001,8 @@ class _DeckState extends State<Deck>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (current != null)
-            ExcludeSemantics(
-              child: Artwork(
-                player.cover(current.id),
-                seed: current.id.hashCode,
-              ),
-            ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xf5e2efff),
-                  Color(0xf8fff4ef),
-                  Color(0xf5dcecff),
-                ],
-              ),
-            ),
-          ),
           if (current != null && player.lyrics.isNotEmpty)
-            LyricsView(player, key: ValueKey(current.id), car: true)
+            LyricsView(player, action: action, key: ValueKey(current.id), car: true)
           else
             Center(
               child: Text(
@@ -1011,16 +1018,20 @@ class _DeckState extends State<Deck>
   Widget dashboardPlayer(Track? track) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 10),
-      child: DecoratedBox(
-        key: const ValueKey('car-player-card'),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xffdbeafa), Color(0xffebf4fc), Color(0xffdfedfa)],
+      child: TweenAnimationBuilder<Decoration?>(
+        duration: reduced ? Duration.zero : const Duration(milliseconds: 850),
+        builder: (context, decoration, child) => DecoratedBox(
+          key: const ValueKey('car-player-card'),
+          decoration: decoration!,
+          child: child,
+        ),
+        tween: DecorationTween(end: BoxDecoration(
+          gradient: page == Page.playing ? null : LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color.lerp(Colors.white, _colors.first, .38)!, Color.lerp(Colors.white, _colors.second, .25)!],
           ),
           borderRadius: BorderRadius.circular(26),
-        ),
+        )),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
           child: LayoutBuilder(
@@ -1079,7 +1090,7 @@ class _DeckState extends State<Deck>
                       const SizedBox(height: 8),
                       if (track != null) ...[
                         Progress(
-                          player,
+                          player, action: action,
                           key: ValueKey(('car-progress', track.id)),
                           car: true,
                         ),
@@ -1097,7 +1108,7 @@ class _DeckState extends State<Deck>
                                 player.isFavorite(track)
                                     ? DeckIcons.favorited
                                     : DeckIcons.favorite,
-                                color: player.isFavorite(track) ? const Color(0xffec4559) : accentInk,
+                                color: player.isFavorite(track) ? const Color(0xffec4559) : action,
                               ),
                             ),
                             IconButton(
@@ -2128,7 +2139,7 @@ class _DeckState extends State<Deck>
 
   Widget playbackModeButton({bool labeled = false}) => PopupMenuButton<String>(
     style: labeled
-        ? ButtonStyle(overlayColor: _controlOverlay(accentInk))
+        ? ButtonStyle(overlayColor: _controlOverlay(action))
         : controlButton(),
     tooltip: player.shuffle
         ? '播放模式 · 随机 · ${player.repeat.label}'
@@ -2144,7 +2155,7 @@ class _DeckState extends State<Deck>
                 ? DeckIcons.repeat
                 : DeckIcons.ordered,
             color: player.shuffle || player.repeat != RepeatMode.off
-                ? accentInk
+                ? action
                 : muted,
           ),
     child: labeled
@@ -2424,7 +2435,7 @@ class _DeckState extends State<Deck>
     if (width <= 760) {
       return player.lyrics.isEmpty
           ? const Center(child: Text('暂无歌词'))
-          : LyricsView(player, key: ValueKey(current.id));
+          : LyricsView(player, action: action, key: ValueKey(current.id));
     }
     final controls = LayoutBuilder(
       builder: (context, bounds) {
@@ -2457,7 +2468,7 @@ class _DeckState extends State<Deck>
                   ],
                 ),
               ),
-              Progress(player, key: ValueKey(current.id)),
+              Progress(player, action: action, key: ValueKey(current.id)),
               transport(gap: 6, size: 52),
             ],
           );
@@ -2500,7 +2511,7 @@ class _DeckState extends State<Deck>
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: muted, fontSize: 15),
               ),
-              Progress(player, key: ValueKey(current.id)),
+              Progress(player, action: action, key: ValueKey(current.id)),
               transport(
                 size: (bounds.maxHeight * .14).clamp(48, 68).toDouble(),
               ),
@@ -2520,7 +2531,7 @@ class _DeckState extends State<Deck>
         Expanded(
           child: player.lyrics.isEmpty
               ? const Center(child: Text('暂无歌词'))
-              : LyricsView(player, key: ValueKey(current.id)),
+              : LyricsView(player, action: action, key: ValueKey(current.id)),
         ),
       ],
     );
@@ -2585,7 +2596,7 @@ class _DeckState extends State<Deck>
       titleSize: compact ? 17 : 22,
     );
     final progress = Progress(
-      player,
+      player, action: action,
       key: ValueKey(track.id),
       compact: true,
       showDuration: !compact,
@@ -2877,7 +2888,7 @@ class _DeckState extends State<Deck>
           IconButton.styleFrom(
             fixedSize: Size.square(size),
             shape: const CircleBorder(),
-            backgroundColor: primary ? accentSurface : Colors.transparent,
+            backgroundColor: primary ? (_colors == AlbumColors.fallback ? accentSurface : action) : Colors.transparent,
             disabledBackgroundColor: paper,
             padding: EdgeInsets.zero,
             splashFactory: NoSplash.splashFactory,
@@ -2885,14 +2896,14 @@ class _DeckState extends State<Deck>
             foregroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.disabled)) return muted;
               if (states.contains(WidgetState.pressed)) {
-                return primary ? selected : accentInk;
+                return primary ? selected : action;
               }
-              return primary ? Colors.white : accentInk;
+              return primary ? Colors.white : action;
             }),
-            overlayColor: _controlOverlay(accentInk, showPressOverlay: false),
+            overlayColor: _controlOverlay(action, showPressOverlay: false),
             side: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.focused)) {
-                return const BorderSide(color: accentInk, width: 2);
+                return BorderSide(color: action, width: 2);
               }
               return BorderSide.none;
             }),
@@ -3091,8 +3102,9 @@ class Artwork extends StatelessWidget {
 }
 
 class Progress extends StatefulWidget {
+  final Color action;
   const Progress(
-    this.player, {
+    this.player, {this.action = accentInk,
     this.compact = false,
     this.car = false,
     this.showDuration = true,
@@ -3184,11 +3196,11 @@ class _ProgressState extends State<Progress> {
       data: SliderTheme.of(context).copyWith(
         trackHeight: widget.compact ? 4 : 5,
         trackShape: const RoundedRectSliderTrackShape(),
-        activeTrackColor: accent,
+        activeTrackColor: widget.action == accentInk ? accent : widget.action,
         inactiveTrackColor: line,
         disabledActiveTrackColor: muted,
         disabledInactiveTrackColor: line,
-        thumbColor: accentInk,
+        thumbColor: widget.action,
         overlayShape: const RoundSliderOverlayShape(
           overlayRadius: 12,
         ),
@@ -3233,7 +3245,8 @@ class _ProgressState extends State<Progress> {
 }
 
 class LyricsView extends StatefulWidget {
-  const LyricsView(this.player, {this.car = false, super.key});
+  final Color action;
+  const LyricsView(this.player, {this.action = accentInk, this.car = false, super.key});
   final Player player;
   final bool car;
 
@@ -3337,9 +3350,9 @@ class _LyricsViewState extends State<LyricsView> {
                   style: TextStyle(
                     color: widget.car
                         ? (i == active
-                              ? const Color(0xff153f71)
+                              ? widget.action
                               : const Color(0xff546888))
-                        : (i == active ? accentInk : muted),
+                        : (i == active ? widget.action : muted),
                     fontFamily: Theme.of(
                       context,
                     ).textTheme.bodyLarge?.fontFamily,
