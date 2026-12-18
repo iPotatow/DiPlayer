@@ -298,6 +298,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('我的自建歌单'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('下载平台'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('洛雪音源'));
+    await tester.pumpAndSettle();
 
     expect(find.text('320 kbps'), findsOneWidget);
     await tester.tap(find.byTooltip('下载到 U 盘'));
@@ -322,6 +326,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('我的自建歌单'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('下载平台'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('洛雪音源'));
+    await tester.pumpAndSettle();
 
     expect(find.text('FLAC 无损'), findsOneWidget);
     await tester.tap(find.byTooltip('下载到 U 盘'));
@@ -343,6 +351,10 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: KugouPage(createApi: () => api)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('我的自建歌单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('下载平台'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('洛雪音源'));
     await tester.pumpAndSettle();
 
     const link = 'https://audio.test/source.js';
@@ -560,7 +572,6 @@ class _PlaylistApi extends KugouPlaylistApi {
   }) async {
     expect(destination, 'content://test/tree/usb');
     expect(playlistName, '我的自建歌单');
-    expect(cloudSession, isNotNull);
     downloaded.add((song.title, quality));
     await downloadGate;
     if (song.title != '测试曲目') throw const KugouException('酷狗未提供完整 MP3。');
