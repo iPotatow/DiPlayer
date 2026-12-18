@@ -436,10 +436,12 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   String? _knownDestination;
   LxDownloadSource? _knownSource;
 
-  late bool _cloudOnly = widget.playlist.isCloud;
-  List<KugouDownloadQuality> get _offered => _cloudOnly
-      ? KugouDownloadQuality.values
-      : _downloadSource?.qualities ?? KugouDownloadQuality.values;
+  late DownloadPlatform _platform =
+      widget.downloadSettings?.platform ?? DownloadPlatform.kugou;
+  List<KugouDownloadQuality> get _offered =>
+      _platform == DownloadPlatform.kugou
+          ? KugouDownloadQuality.values
+          : _downloadSource?.qualities ?? const [];
 
   LxDownloadSource? get _downloadSource =>
       widget.downloadSettings?.source ?? _source;
@@ -479,6 +481,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     } else {
       _knownDestination = settings.destination;
       _knownSource = settings.source;
+      _platform = settings.platform;
       settings.addListener(_settingsChanged);
       unawaited(settings.initialize());
     }
@@ -489,12 +492,14 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     setState(() {
       if (_knownSource != null && _knownSource != settings.source ||
           _knownDestination != null &&
-              _knownDestination != settings.destination) {
+              _knownDestination != settings.destination ||
+          _platform != settings.platform) {
         _status.clear();
         _failures.clear();
       }
       _knownSource = settings.source;
       _knownDestination = settings.destination;
+      _platform = settings.platform;
     });
   }
 
@@ -628,14 +633,15 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
     String? error;
     try {
       LxDownloadSource? source;
-      if (!_cloudOnly) {
-        try {
-          source = await widget.api.downloadSource();
-        } on Exception {
-          // Cloud downloads remain available when LX cannot initialize.
+      if (_platform == DownloadPlatform.lx) {
+        source = await widget.api.downloadSource();
+        if (source == null || source.qualities.isEmpty) {
+          throw const KugouException('请先配置可用的洛雪音源。');
         }
       }
-      final offered = source?.qualities ?? KugouDownloadQuality.values;
+      final offered = _platform == DownloadPlatform.kugou
+          ? KugouDownloadQuality.values
+          : source!.qualities;
       if (_stop || !mounted) return;
       var tracks = single == null
           ? await _fetch(page)
@@ -673,8 +679,10 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
               destination,
               playlistName: widget.playlist.name,
               quality: actualQuality,
-              cloudSession: widget.session,
-              cloudOnly: _cloudOnly || !offered.contains(actualQuality) || source == null,
+              cloudSession: _platform == DownloadPlatform.kugou
+                  ? widget.session
+                  : null,
+              cloudOnly: _platform == DownloadPlatform.kugou,
             );
             failures.remove(failureKey);
             switch (result) {
@@ -759,23 +767,34 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         !_sourceBusy &&
         widget.downloadSettings?.locked != true;
     final settings = [
-      PopupMenuButton<bool>(
-        tooltip: '下载来源',
-        enabled: !_busy,
-        initialValue: _cloudOnly,
-        onSelected: (only) => setState(() {
-          _cloudOnly = only;
-          _message = null;
-          _status.clear();
-          _failures.clear();
-        }),
+      PopupMenuButton<DownloadPlatform>(
+        tooltip: '下载平台',
+        enabled: !_busy && !_sourceBusy,
+        initialValue: _platform,
+        onSelected: (platform) {
+          if (widget.downloadSettings == null) {
+            setState(() {
+              _platform = platform;
+              _message = null;
+              _status.clear();
+              _failures.clear();
+            });
+          } else {
+            widget.downloadSettings!.changePlatform(platform);
+            setState(() {
+              _message = null;
+              _status.clear();
+              _failures.clear();
+            });
+          }
+        },
         itemBuilder: (_) => const [
-          PopupMenuItem(value: false, child: Text('云盘优先，失败后使用洛雪')),
-          PopupMenuItem(value: true, child: Text('仅用私人云盘')),
+          PopupMenuItem(value: DownloadPlatform.kugou, child: Text('酷狗私人云盘')),
+          PopupMenuItem(value: DownloadPlatform.lx, child: Text('洛雪音源')),
         ],
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Text(_cloudOnly ? '仅用云盘 ▾' : '云盘优先 ▾'),
+          child: Text('${_platform.label} ▾'),
         ),
       ),
       if (widget.downloadSettings == null) ...[
@@ -827,7 +846,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
         canGoBack: !_busy,
         source: _sourceBusy
             ? '酷狗 · 正在准备音源…'
-            : '酷狗 · ${_cloudOnly || _downloadSource == null ? '私人云盘' : '云盘 → ${_downloadSource?.name}'} · 保存到 $_target',
+            : '下载平台 · ${_platform == DownloadPlatform.kugou ? '酷狗私人云盘' : '洛雪 · ${_downloadSource?.name ?? '未配置'}'} · 保存到 $_target',
         actions: inlineSettings ? settings : const [],
         primary: FilledButton.icon(
           onPressed: canDownload ? _confirmBatch : null,

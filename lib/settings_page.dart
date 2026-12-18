@@ -87,6 +87,14 @@ Future<String?> showDownloadSourceEditor(
   );
 }
 
+enum DownloadPlatform {
+  kugou('酷狗', '酷狗私人云盘'),
+  lx('洛雪', '洛雪音源');
+
+  const DownloadPlatform(this.label, this.description);
+  final String label, description;
+}
+
 class DownloadSettings extends ChangeNotifier {
   DownloadSettings(this._api);
 
@@ -100,6 +108,7 @@ class DownloadSettings extends ChangeNotifier {
   LxDownloadSource? _backup;
   LxDownloadSource? get backup => _backup;
   KugouDownloadQuality? _quality;
+  DownloadPlatform _platform = DownloadPlatform.kugou;
   String? _destination;
   String? _error;
 
@@ -108,6 +117,7 @@ class DownloadSettings extends ChangeNotifier {
   LxDownloadSource? get source => _source;
   KugouDownloadQuality? get quality =>
       _source?.qualities.contains(_quality) == true ? _quality : null;
+  DownloadPlatform get platform => _platform;
   String? get destination => _destination;
   String? get error => _error;
 
@@ -217,6 +227,12 @@ class DownloadSettings extends ChangeNotifier {
     await _api.setDownloadQualityPreference(value);
     _quality = value;
   });
+
+  void changePlatform(DownloadPlatform value) {
+    if (locked || _platform == value) return;
+    _platform = value;
+    _changed();
+  }
 
   Future<void> chooseDestination() => _save(() async {
     final value = await _api.chooseDownloadDestination();
@@ -342,6 +358,32 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted && url != null) await widget.download.changeSource(url);
   }
 
+  Future<void> _choosePlatform() => showDialog<void>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('下载平台'),
+      children: [
+        for (final platform in DownloadPlatform.values)
+          SimpleDialogOption(
+            onPressed: () {
+              Navigator.of(context).pop();
+              widget.download.changePlatform(platform);
+            },
+            child: Row(
+              children: [
+                if (widget.download.platform == platform)
+                  const Icon(Icons.check, size: 18)
+                else
+                  const SizedBox(width: 18),
+                const SizedBox(width: 10),
+                Text('${platform.label} · ${platform.description}'),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+
   Future<void> _chooseQuality() => showDialog<void>(
     context: context,
     builder: (context) => SimpleDialog(
@@ -465,7 +507,12 @@ class _SettingsPageState extends State<SettingsPage> {
               destination == null ? '未选择' : downloadDirectoryLabel(destination),
               download.locked ? null : download.chooseDestination,
             ),
-            _row(DeckIcons.library, '下载平台', '酷狗', null),
+            _row(
+              DeckIcons.library,
+              '下载平台',
+              download.platform.label,
+              download.locked ? null : _choosePlatform,
+            ),
             if (download.error case final error?)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
