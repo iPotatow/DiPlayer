@@ -13,6 +13,34 @@ const _store = MethodChannel('diplayer/kugou-session');
 const _session = KugouSession('42', 'test-token', '车主');
 
 void main() {
+  test('LX uses target catalog IDs and rejects mismatched recordings', () {
+    const song = KugouSong('测试', '歌手', durationMs: 180000);
+    const quality = KugouDownloadQuality.high;
+    expect(lxLabels.keys, ['kg', 'kw', 'tx', 'wy']);
+    final kw = matchLxTrack(song, 'kw', {
+      'abslist': [
+        {'SONGNAME': '测试', 'ARTIST': '歌手', 'MUSICRID': 'MUSIC_42'},
+      ],
+    }, quality);
+    expect(kw['songmid'], '42');
+    expect(kw.containsKey('hash'), isFalse);
+    final tx = matchLxTrack(song, 'tx', {
+      'data': {'song': {'list': [
+        {'songname': '测试', 'singer': [{'name': '歌手'}], 'songmid': 'abc'},
+      ]}},
+    }, quality);
+    expect(tx['songmid'], 'abc');
+    Map<String, Object?> lookup(String artist, int duration) =>
+        matchLxTrack(song, 'wy', {
+          'result': {'songs': [
+            {'name': '测试', 'artists': [{'name': artist}], 'duration': duration, 'id': 12},
+          ]},
+        }, quality);
+    expect(lookup('歌手', 181000)['songmid'], 12);
+    expect(() => lookup('其他', 180000), throwsA(isA<KugouException>()));
+    expect(() => lookup('歌手', 190000), throwsA(isA<KugouException>()));
+  });
+
   test('Cloud pages preserve file hashes, metadata and pagination', () {
     const hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     final page = KugouPlaylistApi.parseCloudPage({
@@ -553,7 +581,8 @@ class _PlaylistApi extends KugouPlaylistApi {
   Future<LxDownloadSource?> downloadSource({String? url}) async {
     if (url != null) sourceUrl = url;
     if (sourceUrl == null) return null;
-    return (name: '测试洛雪音源', url: sourceUrl, qualities: sourceQualities);
+    return (name: '测试洛雪音源', url: sourceUrl, qualities: sourceQualities,
+      platforms: {'kg': sourceQualities});
   }
 
   String? sourceUrl;
@@ -568,6 +597,7 @@ class _PlaylistApi extends KugouPlaylistApi {
     required String playlistName,
     KugouSession? cloudSession,
     bool cloudOnly = false,
+    String lxPlatform = 'kg',
     KugouDownloadQuality quality = KugouDownloadQuality.standard,
   }) async {
     expect(destination, 'content://test/tree/usb');

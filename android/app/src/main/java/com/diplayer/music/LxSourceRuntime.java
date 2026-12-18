@@ -62,6 +62,7 @@ final class LxSourceRuntime {
     private String bootstrap;
     private JSONObject scriptInfo;
     private List<String> qualities;
+    private final Map<String, List<String>> platforms = new HashMap<>();
     private String saveKey;
     private String sourceUrl;
     private boolean builtIn;
@@ -92,6 +93,10 @@ final class LxSourceRuntime {
                 return;
             }
             switch (call.method) {
+                case "setLxPlatform":
+                    prefs.edit().putString("platform", call.argument("platform")).apply();
+                    result.success(null);
+                    return;
                 case "checkScript": {
                     final String address = sourceUrl;
                     final String loaded = script;
@@ -328,7 +333,24 @@ final class LxSourceRuntime {
                 }
                 if (available.isEmpty()) {
                     destroyView();
-                    fail("该洛雪音源未提供酷狗（kg）的下载音质。");
+                    fail("该洛雪音源未提供可用的下载音质。");
+                    return;
+                }
+                platforms.clear();
+                JSONObject sources = event.optJSONObject("platforms");
+                for (String code : Arrays.asList("kg", "kw", "tx", "wy")) {
+                    JSONArray types = sources == null ? null : sources.optJSONArray(code);
+                    if (types == null) continue;
+                    List<String> supported = new ArrayList<>();
+                    for (int i = 0; i < types.length(); i++) {
+                        String type = types.optString(i);
+                        if (available.contains(type)) supported.add(type);
+                    }
+                    if (!supported.isEmpty()) platforms.put(code, supported);
+                }
+                if (platforms.isEmpty()) {
+                    destroyView();
+                    fail("音源没有受支持的平台。");
                     return;
                 }
                 qualities = available;
@@ -407,6 +429,9 @@ final class LxSourceRuntime {
         Map<String, Object> info = new HashMap<>();
         info.put("name", builtIn ? defaultName : scriptInfo.optString("name"));
         info.put("qualities", qualities);
+        info.put("platforms", new HashMap<>(platforms));
+        info.put("lxPlatform", activity.getSharedPreferences("lx-source", Context.MODE_PRIVATE)
+                .getString("platform", "kg"));
         SharedPreferences fallback = backup == null ? prefs : backup.prefs;
         info.put("preferBackup", fallback.getBoolean("preferred", false));
         if (sourceUrl != null) info.put("url", sourceUrl);

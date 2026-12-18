@@ -104,6 +104,9 @@ final class MacLxSource: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     let args = call.arguments as? [String: Any] ?? [:]
     let defaults = UserDefaults.standard
     switch call.method {
+    case "setLxPlatform":
+      defaults.set(args["platform"] as? String, forKey: "lx.platform")
+      result(nil)
     case "preferBackup" where secondary:
       defaults.set(args["enabled"] as? Bool ?? false, forKey: "lx.backup.preferred")
       result(nil)
@@ -114,7 +117,9 @@ final class MacLxSource: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
       result(nil)
     case "source":
       if secondary && defaults.bool(forKey: prefix + "disabled") { result(nil); return }
-      if var ready { ready["preferBackup"] = defaults.bool(forKey: "lx.backup.preferred"); result(ready); return }
+      if var ready {
+        ready["lxPlatform"] = defaults.string(forKey: "lx.platform") ?? "kg"
+        ready["preferBackup"] = defaults.bool(forKey: "lx.backup.preferred"); result(ready); return }
       let custom = defaults.string(forKey: prefix + "url")
       let url = custom ?? (secondary ? Self.backupURL : Self.primaryURL)
       let saved = defaults.string(forKey: custom == nil ? "lx.default." + self.digest : prefix + "script")
@@ -267,13 +272,15 @@ final class MacLxSource: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
       guard ready == nil else { return }
       let offered = Set(event["qualities"] as? [String] ?? [])
       let qualities = Self.qualities.filter(offered.contains)
-      guard !qualities.isEmpty else { discardView(); fail("该洛雪音源未提供酷狗（kg）的下载音质。"); return }
+      guard !qualities.isEmpty else { discardView(); fail("该洛雪音源未提供可用的下载音质。"); return }
       if persist {
         let defaults = UserDefaults.standard
         defaults.set(script, forKey: builtIn ? "lx.default." + self.digest : prefix + "script")
         if !builtIn { defaults.set(scriptURL, forKey: prefix + "url"); defaults.removeObject(forKey: prefix + "disabled") }
       }
       let info: [String: Any] = ["name": builtIn ? sourceName : scriptInfo["name"] ?? "",
+        "platforms": event["platforms"] as? [String: [String]] ?? [:],
+        "lxPlatform": UserDefaults.standard.string(forKey: "lx.platform") ?? "kg",
         "qualities": qualities, "url": scriptURL, "preferBackup": UserDefaults.standard.bool(forKey: "lx.backup.preferred")]
       ready = info
       finish(info)

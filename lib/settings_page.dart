@@ -115,8 +115,13 @@ class DownloadSettings extends ChangeNotifier {
   bool get loading => _loading;
   bool get locked => _loading || _saving || _downloading;
   LxDownloadSource? get source => _source;
-  KugouDownloadQuality? get quality =>
-      _source?.qualities.contains(_quality) == true ? _quality : null;
+  String get lxPlatform => activeLxPlatform(_source, _api.preferredLxPlatform);
+  List<KugouDownloadQuality> get offered => _platform == DownloadPlatform.kugou
+      ? KugouDownloadQuality.values
+      : _source?.platforms[lxPlatform] ?? const [];
+  KugouDownloadQuality? get quality => offered.contains(_quality) ? _quality : null;
+
+  Future<void> changeLxPlatform(String code) => _save(() => _api.selectLxPlatform(code));
   DownloadPlatform get platform => _platform;
   String? get destination => _destination;
   String? get error => _error;
@@ -161,7 +166,7 @@ class DownloadSettings extends ChangeNotifier {
     if (url == _backup?.url) throw const KugouException('主源与备用源不能相同。');
     final source = await _api.downloadSource(url: url);
     if (source == null || source.qualities.isEmpty) {
-      throw const KugouException('该音源没有提供酷狗下载音质。');
+      throw const KugouException('该音源没有提供可用下载音质。');
     }
     _source = source;
   });
@@ -384,12 +389,29 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   );
 
+  Future<void> _chooseLxPlatform() => showDialog<void>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('洛雪平台'),
+      children: [
+        for (final code in widget.download.source!.platforms.keys)
+          SimpleDialogOption(
+            onPressed: () {
+              Navigator.pop(context);
+              unawaited(widget.download.changeLxPlatform(code));
+            },
+            child: Text(lxLabels[code]!),
+          ),
+      ],
+    ),
+  );
+
   Future<void> _chooseQuality() => showDialog<void>(
     context: context,
     builder: (context) => SimpleDialog(
       title: const Text('下载音质'),
       children: [
-        for (final quality in [null, ...?widget.download.source?.qualities])
+        for (final quality in [null, ...widget.download.offered])
           SimpleDialogOption(
             onPressed: () {
               Navigator.of(context).pop();
@@ -513,6 +535,13 @@ class _SettingsPageState extends State<SettingsPage> {
               download.platform.label,
               download.locked ? null : _choosePlatform,
             ),
+            if (download.platform == DownloadPlatform.lx && download.source != null)
+              _row(
+                DeckIcons.library,
+                '洛雪平台',
+                lxLabels[download.lxPlatform]!,
+                download.locked ? null : _chooseLxPlatform,
+              ),
             if (download.error case final error?)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

@@ -5,6 +5,7 @@
   const callbacks = new Map();
   let nextRequest = 0;
   let handler;
+  const platforms = Object.create(null);
   let initialized = false;
   const post = (message) => host.post(JSON.stringify(message));
 
@@ -70,9 +71,14 @@
         if (event === events.updateAlert) return;
         if (event !== events.inited || initialized) throw new Error('Unsupported LX event');
         initialized = true;
-        const kg = info?.sources?.kg;
-        post({kind: 'inited', qualities: kg?.type === 'music' &&
-          kg.actions?.includes('musicUrl') && typeof handler === 'function' ? kg.qualitys : []});
+        for (const code of ['kg', 'kw', 'tx', 'wy']) {
+          const entry = info?.sources?.[code];
+          if (entry?.type !== 'music' || !entry.actions?.includes('musicUrl') ||
+              typeof handler !== 'function' || !Array.isArray(entry.qualitys)) continue;
+          const supported = ['128k', '320k', 'flac'].filter(q => entry.qualitys.includes(q));
+          if (supported.length) platforms[code] = supported;
+        }
+        post({kind: 'inited', platforms, qualities: [...new Set(Object.values(platforms).flat())]});
       },
       request,
       utils: {
@@ -105,7 +111,9 @@
 
   window.__lxResolve = async (id, info) => {
     try {
-      const url = await handler({source: 'kg', action: 'musicUrl', info});
+      const source = info.musicInfo.source;
+      if (!platforms[source]?.includes(info.type)) throw new Error('Unsupported LX platform or quality');
+      const url = await handler({source, action: 'musicUrl', info});
       post({kind: 'resolved', id, url: typeof url === 'string' ? url : null});
     } catch (_) {
       post({kind: 'resolved', id});

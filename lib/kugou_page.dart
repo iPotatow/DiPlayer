@@ -438,10 +438,11 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
 
   late DownloadPlatform _platform =
       widget.downloadSettings?.platform ?? DownloadPlatform.kugou;
+  String _lxPlatform = 'kg';
   List<KugouDownloadQuality> get _offered =>
       _platform == DownloadPlatform.kugou
           ? KugouDownloadQuality.values
-          : _downloadSource?.qualities ?? const [];
+          : _downloadSource?.platforms[_lxPlatform] ?? const [];
 
   LxDownloadSource? get _downloadSource =>
       widget.downloadSettings?.source ?? _source;
@@ -482,6 +483,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       _knownDestination = settings.destination;
       _knownSource = settings.source;
       _platform = settings.platform;
+      _lxPlatform = settings.lxPlatform;
       settings.addListener(_settingsChanged);
       unawaited(settings.initialize());
     }
@@ -493,13 +495,14 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       if (_knownSource != null && _knownSource != settings.source ||
           _knownDestination != null &&
               _knownDestination != settings.destination ||
-          _platform != settings.platform) {
+          _platform != settings.platform || _lxPlatform != settings.lxPlatform) {
         _status.clear();
         _failures.clear();
       }
       _knownSource = settings.source;
       _knownDestination = settings.destination;
       _platform = settings.platform;
+      _lxPlatform = settings.lxPlatform;
     });
   }
 
@@ -526,6 +529,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       if (!mounted || source == null || source.qualities.isEmpty) return;
       setState(() {
         _source = source;
+        _lxPlatform = activeLxPlatform(source, widget.api.preferredLxPlatform);
         if (url != null) {
           _status.clear();
           _failures.clear();
@@ -641,7 +645,10 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
       }
       final offered = _platform == DownloadPlatform.kugou
           ? KugouDownloadQuality.values
-          : source!.qualities;
+          : source!.platforms[_lxPlatform] ?? const <KugouDownloadQuality>[];
+      if (offered.isEmpty || !automatic && !offered.contains(quality)) {
+        throw const KugouException('当前音源不支持所选平台或音质。');
+      }
       if (_stop || !mounted) return;
       var tracks = single == null
           ? await _fetch(page)
@@ -662,7 +669,8 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           final key = song.hash.toLowerCase();
           if (song.canDownload && !seen.add(key)) continue;
           final actualQuality = automatic
-              ? _highestQuality(offered, song: song) ?? quality
+              ? _highestQuality(offered, song: _platform == DownloadPlatform.lx &&
+                  _lxPlatform != 'kg' ? null : song) ?? quality
               : quality;
           final statusKey = (key, quality);
           final failureKey = song.canDownload
@@ -679,6 +687,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
               destination,
               playlistName: widget.playlist.name,
               quality: actualQuality,
+              lxPlatform: _lxPlatform,
               cloudSession: _platform == DownloadPlatform.kugou
                   ? widget.session
                   : null,
@@ -797,6 +806,38 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
           child: Text('${_platform.label} ▾'),
         ),
       ),
+      if (_platform == DownloadPlatform.lx && _downloadSource != null)
+        PopupMenuButton<String>(
+          tooltip: '洛雪平台',
+          enabled: canDownload,
+          initialValue: _lxPlatform,
+          onSelected: (code) async {
+            final settings = widget.downloadSettings;
+            if (settings != null) {
+              await settings.changeLxPlatform(code);
+              return;
+            }
+            try {
+              await widget.api.selectLxPlatform(code);
+              if (mounted) setState(() {
+                _lxPlatform = code;
+                _message = null;
+                _status.clear();
+                _failures.clear();
+              });
+            } on Exception catch (error) {
+              if (mounted) setState(() => _message = _errorMessage(error));
+            }
+          },
+          itemBuilder: (_) => [
+            for (final code in _downloadSource!.platforms.keys)
+              PopupMenuItem(value: code, child: Text(lxLabels[code]!)),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text('${lxLabels[_lxPlatform]} ▾'),
+          ),
+        ),
       if (widget.downloadSettings == null) ...[
         OutlinedButton(
           onPressed: _busy || _sourceBusy ? null : _editSourceUrl,

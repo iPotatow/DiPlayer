@@ -9,6 +9,7 @@ import 'package:pointycastle/export.dart' as pc;
 import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
 
 part 'kugou_download_metadata.dart';
+part 'lx_catalog.dart';
 
 typedef KugouPageResult<T> = ({List<T> items, bool hasMore});
 
@@ -86,6 +87,7 @@ typedef LxDownloadSource = ({
   String name,
   String? url,
   List<KugouDownloadQuality> qualities,
+  Map<String, List<KugouDownloadQuality>> platforms,
 });
 
 enum KugouDownloadResult { saved, savedViaCloud, savedViaBackup, alreadySaved }
@@ -203,6 +205,7 @@ class KugouPlaylistApi {
         name: '备用 · ${secondary.name}',
         url: null,
         qualities: secondary.qualities,
+        platforms: secondary.platforms,
       );
     }
   }
@@ -222,6 +225,14 @@ class KugouPlaylistApi {
     }
   }
 
+  String preferredLxPlatform = 'kg';
+
+  Future<void> selectLxPlatform(String code) async {
+    if (!lxLabels.containsKey(code)) return;
+    await _lx.invokeMethod<void>('setLxPlatform', {'platform': code});
+    preferredLxPlatform = code;
+  }
+
   Future<LxDownloadSource?> _loadSlot(MethodChannel channel, String? url) async {
     final source = await channel.invokeMapMethod<String, dynamic>(
       url == null ? 'source' : 'setSourceUrl',
@@ -229,14 +240,23 @@ class KugouPlaylistApi {
     );
     if (source == null) return null;
     _preferBackup = source['preferBackup'] == true;
-    final offered = source['qualities'];
+    preferredLxPlatform = _field(source['lxPlatform']) ?? 'kg';
+    final raw = source['platforms'];
+    final entries = raw is Map ? raw : {'kg': source['qualities']};
+    final platforms = <String, List<KugouDownloadQuality>>{};
+    for (final code in lxLabels.keys) {
+      final offered = entries[code];
+      if (offered is! List) continue;
+      final supported = KugouDownloadQuality.values
+          .where((q) => offered.contains(q.lxType)).toList();
+      if (supported.isNotEmpty) platforms[code] = supported;
+    }
     return (
       name: _field(source['name']) ?? '洛雪自定义音源',
       url: _field(source['url']),
-      qualities: [
-        for (final quality in KugouDownloadQuality.values)
-          if (offered is List && offered.contains(quality.lxType)) quality,
-      ],
+      platforms: platforms,
+      qualities: KugouDownloadQuality.values
+          .where((q) => platforms.values.any((list) => list.contains(q))).toList(),
     );
   }
 
@@ -317,6 +337,7 @@ class KugouPlaylistApi {
     required String playlistName,
     KugouSession? cloudSession,
     bool cloudOnly = false,
+    String lxPlatform = 'kg',
     KugouDownloadQuality quality = KugouDownloadQuality.standard,
   }) async {
     if (!song.canDownload) throw const KugouException('曲目缺少有效的音频 ID。');
@@ -359,14 +380,17 @@ class KugouPlaylistApi {
     } else if (cloudOnly) {
       throw const KugouException('请先登录酷狗。');
     }
+    final musicInfo = lxPlatform == 'kg'
+        ? song.toLxMusicInfo()
+        : await _lookupTrack(song, lxPlatform, quality);
     final preferred = !_backupOnly && _preferBackup
         ? await _availableBackup()
         : null;
-    var viaBackup = _backupOnly || preferred?.qualities.contains(quality) == true;
+    var viaBackup = _backupOnly || preferred?.platforms[lxPlatform]?.contains(quality) == true;
     Future<void> attempt(MethodChannel channel) async {
       final address = await channel.invokeMethod<String>('resolve', {
         'quality': quality.lxType,
-        'musicInfo': song.toLxMusicInfo(),
+        'musicInfo': musicInfo,
       });
       final url = address == null ? null : Uri.tryParse(address);
       if (url == null ||
@@ -401,7 +425,7 @@ class KugouPlaylistApi {
       if (writing || _backupOnly || !retryable) rethrow;
       if (!viaBackup) {
         final backup = preferred ?? await _availableBackup();
-        if (backup == null || !backup.qualities.contains(quality)) rethrow;
+        if (backup == null || backup.platforms[lxPlatform]?.contains(quality) != true) rethrow;
       }
       viaBackup = !viaBackup;
       try {
@@ -868,6 +892,21 @@ class KugouPlaylistApi {
       request.add(encoded);
     }
     return _readResponse(request);
+  }
+
+  Future<Map<String, Object?>> _lookupTrack(
+    KugouSong song, String code, KugouDownloadQuality quality,
+  ) async {
+    final uri = _catalogUri(code, '${song.title} ${song.artist}');
+    Object? data;
+    try {
+      final request = await _client.getUrl(uri).timeout(_timeout);
+      request.headers.set('Referer', 'https://${uri.host}/');
+      data = jsonDecode(utf8.decode(await _readResponse(request)));
+    } on Exception {
+      throw KugouException('${lxLabels[code]}曲库查询失败，请稍后重试。');
+    }
+    return matchLxTrack(song, code, data, quality);
   }
 
   Future<Uint8List> _readResponse(HttpClientRequest request) async {
