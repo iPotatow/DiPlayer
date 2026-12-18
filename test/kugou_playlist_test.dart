@@ -13,6 +13,37 @@ const _store = MethodChannel('diplayer/kugou-session');
 const _session = KugouSession('42', 'test-token', '车主');
 
 void main() {
+  test('Cloud pages preserve file hashes, metadata and pagination', () {
+    const hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    final page = KugouPlaylistApi.parseCloudPage({
+      'list_count': 51,
+      'list': [
+        {
+          'name': '歌手 - 曲目.flac',
+          'hash': hash,
+          'ext': 'flac',
+          'audio_id': 42,
+          'timelen': 123000,
+        },
+      ],
+    }, 1);
+    expect(page.hasMore, isTrue);
+    final song = page.items.single;
+    expect(song.title, '曲目');
+    expect(song.artist, '歌手');
+    expect(song.songId, '42');
+    expect(song.durationMs, 123000);
+    expect(song.qualities['flac']?['hash'], hash);
+    for (final value in [null, '', []]) {
+      final empty = KugouPlaylistApi.parseCloudPage({
+        'list_count': 0,
+        'list': value,
+      }, 1);
+      expect(empty.items, isEmpty);
+      expect(empty.hasMore, isFalse);
+    }
+  });
+
   testWidgets('Kugou keeps the active playback bar centered and tappable', (
     tester,
   ) async {
@@ -215,7 +246,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('收藏的歌单'), findsOneWidget);
     expect(api.pages, [1, 2]);
-    expect(find.byType(Divider), findsOneWidget);
+    expect(find.byType(Divider), findsNWidgets(2));
+    expect(find.text('我的云盘'), findsOneWidget);
+    expect(api.openedId, isNull);
 
     await tester.tap(find.text('收藏的歌单'));
     await tester.pumpAndSettle();
@@ -223,6 +256,14 @@ void main() {
     expect(find.text('测试歌手'), findsOneWidget);
     expect(api.openedId, '2');
     expect(find.byType(Divider), findsNothing);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('我的云盘'));
+    await tester.pumpAndSettle();
+    expect(api.openedId, KugouPlaylist.cloud.id);
+    expect(find.text('测试曲目'), findsOneWidget);
+    expect(find.text('仅用云盘 ▾'), findsOneWidget);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 

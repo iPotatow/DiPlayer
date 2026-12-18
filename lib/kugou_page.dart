@@ -291,11 +291,16 @@ class _KugouPageState extends State<KugouPage> {
                 Expanded(
                   child: DeckListPanel(
                     child: _PagedList<KugouPlaylist>(
+                      firstItem: KugouPlaylist.cloud,
                       fetch: (page) => _api.playlists(session, page),
-                      empty: '这个账号暂无歌单。',
+                      empty: '暂无自建或收藏的歌单。',
                       tile: (playlist) => ListTile(
                         minTileHeight: 64,
-                        leading: libraryGroupIcon(DeckIcons.playlist),
+                        leading: libraryGroupIcon(
+                          playlist.isCloud
+                              ? DeckIcons.cloudPlaylist
+                              : DeckIcons.playlist,
+                        ),
                         title: deckRowTitle(playlist.name),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -431,7 +436,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
   String? _knownDestination;
   LxDownloadSource? _knownSource;
 
-  bool _cloudOnly = false;
+  late bool _cloudOnly = widget.playlist.isCloud;
   List<KugouDownloadQuality> get _offered => _cloudOnly
       ? KugouDownloadQuality.values
       : _downloadSource?.qualities ?? KugouDownloadQuality.values;
@@ -897,7 +902,7 @@ class _KugouPlaylistDetailState extends State<_KugouPlaylistDetail> {
               child: DeckListPanel(
                 child: _PagedList<KugouSong>(
                   fetch: _fetch,
-                  empty: '这份歌单暂无曲目。',
+                  empty: widget.playlist.isCloud ? '云盘暂无歌曲。' : '这份歌单暂无曲目。',
                   tile: (song) {
                     final key = song.hash.toLowerCase();
                     final status = song.canDownload
@@ -950,11 +955,13 @@ class _PagedList<T> extends StatefulWidget {
     required this.fetch,
     required this.tile,
     required this.empty,
+    this.firstItem,
   });
 
   final Future<KugouPageResult<T>> Function(int page) fetch;
   final Widget Function(T item) tile;
   final String empty;
+  final T? firstItem;
 
   @override
   State<_PagedList<T>> createState() => _PagedListState<T>();
@@ -1010,8 +1017,15 @@ class _PagedListState<T> extends State<_PagedList<T>> {
         separatorBuilder: deckListDivider,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        itemCount: _items.length + (showFooter ? 1 : 0),
+        itemCount: _items.length +
+            (widget.firstItem == null ? 0 : 1) +
+            (showFooter ? 1 : 0),
         itemBuilder: (context, index) {
+          final first = widget.firstItem;
+          if (first != null) {
+            if (index == 0) return widget.tile(first);
+            index--;
+          }
           if (index < _items.length) return widget.tile(_items[index]);
           if (_busy) {
             return const Padding(

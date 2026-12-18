@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:pointycastle/export.dart' as pc;
 import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
 
 part 'kugou_download_metadata.dart';
@@ -122,6 +124,9 @@ class KugouSession {
 
 class KugouPlaylist {
   const KugouPlaylist(this.id, this.globalId, this.name, this.count);
+
+  static const cloud = KugouPlaylist('private-cloud', '', '我的云盘', null);
+  bool get isCloud => identical(this, cloud);
 
   factory KugouPlaylist.fromJson(Map<String, dynamic> data) => KugouPlaylist(
     data['listid']?.toString() ?? '',
@@ -588,6 +593,7 @@ class KugouPlaylistApi {
     KugouPlaylist playlist,
     int page,
   ) async {
+    if (playlist.isCloud) return _cloudSongs(session, page);
     if ((_number(playlist.id) ?? 0) > 0) {
       final data = await _request(
         '/v4/get_list_all_file',
@@ -632,6 +638,107 @@ class KugouPlaylistApi {
       },
     );
     return _page(data['songs'], data['count'], page, _song);
+  }
+
+  // Kugou concept edition uses a binary envelope for the private cloud list.
+  Future<KugouPageResult<KugouSong>> _cloudSongs(
+    KugouSession session,
+    int page,
+  ) async {
+    final random = Random.secure();
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    final seed = List.generate(
+      6,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
+    final digest = _md5(seed);
+    Uint8List crypt(bool encrypt, Uint8List bytes) {
+      final cipher = pc.PaddedBlockCipher('AES/CBC/PKCS7')
+        ..init(
+          encrypt,
+          pc.PaddedBlockCipherParameters<pc.ParametersWithIV<pc.KeyParameter>, Null>(
+            pc.ParametersWithIV(
+              pc.KeyParameter(utf8.encode(digest.substring(0, 16))),
+              utf8.encode(digest.substring(16)),
+            ),
+            null,
+          ),
+        );
+      return cipher.process(bytes);
+    }
+
+    final modulus = BigInt.parse(
+      'c40a2d0da76511f3bb1cc2bbd3afbd8bea83b4d6b05b6c13eb8920c53f1af767'
+      '9b32ba0d0edb843240ef1b836efed3ee240734c14c1399fd6594d16af22f5252'
+      '5d14d72e0155c6dcc8638d4f7bb94f3a0b1f4c29f991972f2a160a25eb0a9e72'
+      '4336be7f69bbd319ffab1c6dd8470b021dc434f3faba89f4a2a01b33bdbdd08b',
+      radix: 16,
+    );
+    final rsa = pc.PKCS1Encoding(pc.RSAEngine())
+      ..init(true, pc.PublicKeyParameter<pc.RSAPublicKey>(
+        pc.RSAPublicKey(modulus, BigInt.from(65537)),
+      ));
+    final credentials = utf8.encode(jsonEncode({
+      'aes': seed,
+      'uid': session.userId,
+      'token': session.token,
+    }));
+    if (credentials.length > rsa.inputBlockSize) {
+      throw const KugouException('云盘登录信息过长，请重新扫码。');
+    }
+    final envelope = rsa.process(credentials);
+    final time = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
+    final uri = Uri.https('mcloudservice.kugou.com', '/v1/get_list', {
+      'appid': '3116',
+      'clientver': '11440',
+      'clienttime': time,
+      'mid': BigInt.parse(_md5('-'), radix: 16).toString(),
+      'key': _md5('3116LnT6xpN3khm36zse0QzvmgTZ3waWdRSA11440$time'),
+      'p': envelope.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase(),
+    });
+    final body = crypt(true, utf8.encode(jsonEncode({
+      'page': page,
+      'pagesize': _pageSize,
+      'getkmr': 1,
+    })));
+    final request = await _client.postUrl(uri).timeout(_timeout);
+    request.followRedirects = false;
+    request.headers.contentType = ContentType.binary;
+    request.contentLength = body.length;
+    request.add(body);
+    final bytes = await _readResponse(request);
+    final Map<String, dynamic> root;
+    try {
+      root = _decode(utf8.decode(crypt(false, bytes)));
+    } catch (_) {
+      throw const KugouException('无法读取云盘数据，请重试或重新扫码。');
+    }
+    return parseCloudPage(_checkedData(root, session), page);
+  }
+
+  static KugouPageResult<KugouSong> parseCloudPage(
+    Map<String, dynamic> data,
+    int page,
+  ) {
+    final rows = data['list'];
+    final empty = rows == null || rows is String && rows.trim().isEmpty;
+    return _page(
+      empty && (_number(data['list_count']) ?? 0) == 0 ? [] : rows,
+      data['list_count'],
+      page,
+      (row) {
+        final hash = _field(row['hash']) ?? _field(row['hash_std']);
+        final ext = _field(row['ext'])?.toLowerCase();
+        return _song({
+          ...row,
+          'hash': hash,
+          'filesize': row['size'],
+          if (ext == 'flac' || ext == '.flac') 'hash_flac': hash,
+          if (ext == 'mp3' && (_number(row['bitrate']) ?? 0) >= 320)
+            'hash_320': hash,
+        });
+      },
+    );
   }
 
   static KugouPageResult<T> _page<T>(
@@ -686,6 +793,13 @@ class KugouPlaylistApi {
         ),
       ),
     );
+    return _checkedData(result, session);
+  }
+
+  static Map<String, dynamic> _checkedData(
+    Map<String, dynamic> result,
+    KugouSession? session,
+  ) {
     final error = _number(result['error_code'] ?? result['errcode']) ?? 0;
     final status = _number(result['status']);
     if (error != 0 || (status != null && status != 1)) {
@@ -753,6 +867,10 @@ class KugouPlaylistApi {
       request.contentLength = encoded.length;
       request.add(encoded);
     }
+    return _readResponse(request);
+  }
+
+  Future<Uint8List> _readResponse(HttpClientRequest request) async {
     final response = await request.close().timeout(
       _timeout,
       onTimeout: () {
