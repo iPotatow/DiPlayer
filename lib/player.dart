@@ -107,11 +107,19 @@ class LocalPlaylist {
 }
 
 class Lyric {
+  static final _credits = RegExp(
+    r'^(?:作词|作曲|词曲|填词|谱曲|词|曲|编曲|编词|制作人?|监制|录音(?:师|室)?|混音(?:师)?|母带(?:处理|工程师)?|和声(?:编写)?|吉他|贝斯|鼓手|演唱|歌手|出品人?|发行|策划|统筹|配唱制作人?|音乐总监|lyrics by|composed by|arranged by|produced by|mixed by|recorded by)\s*[:：]',
+    caseSensitive: false,
+  );
+  static final _invalid = RegExp(
+    r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B\uFEFF\uFFFD]',
+  );
+
   Lyric(this.time, this.text);
   final int time;
   final String text;
 
-  static List<Lyric> parse(String source) {
+  static List<Lyric> parse(String source, {bool clean = true}) {
     final offset =
         int.tryParse(
           RegExp(
@@ -124,7 +132,9 @@ class Lyric {
     final stamp = RegExp(r'\[(\d{1,4}):(\d{2})(?:[.:](\d{1,3}))?\]');
     final lines = <Lyric>[];
     for (final line in const LineSplitter().convert(source)) {
-      final text = line.replaceAll(stamp, '').trim();
+      final raw = line.replaceAll(stamp, '').trim();
+      final text = clean ? raw.replaceAll(_invalid, '').trim() : raw;
+      if (clean && _credits.hasMatch(text)) continue;
       if (text.isEmpty) continue;
       for (final match in stamp.allMatches(line)) {
         final time =
@@ -146,6 +156,30 @@ class Player extends ChangeNotifier {
   Map<String, Track> _library = {};
   List<String> order = [];
   List<Lyric> lyrics = [];
+  String? _rawLyrics;
+  bool cleanLyrics = true;
+  static const _preferences = MethodChannel('diplayer/preferences');
+  int _lyricsRevision = 0;
+
+  Future<void> setCleanLyrics([bool? value]) async {
+    final revision = ++_lyricsRevision;
+    try {
+      final enabled = await _preferences.invokeMethod<bool>(
+        'cleanLyrics',
+        value,
+      );
+      if (disposed || revision != _lyricsRevision || enabled == null) return;
+      cleanLyrics = enabled;
+      if (_rawLyrics != null) {
+        lyrics = Lyric.parse(_rawLyrics!, clean: enabled);
+        timing.value++;
+      }
+      notifyListeners();
+    } on Exception {
+      if (!disposed && value != null) notice.value = '歌词设置保存失败';
+    }
+  }
+
   String? id;
   String source = '';
   String scanSource = '';
@@ -219,6 +253,7 @@ class Player extends ChangeNotifier {
   }
 
   Future<void> start() async {
+    unawaited(setCleanLyrics());
     _anchor = _wall.elapsedMilliseconds;
     channel.setMethodCallHandler(_receive);
     try {
@@ -274,6 +309,7 @@ class Player extends ChangeNotifier {
     duration = track.duration;
     position = duration == 0 ? start : start.clamp(0, duration);
     playing = false;
+    _rawLyrics = null;
     lyrics = [];
     _failed = false;
     _seekRequested = -1000;
@@ -600,7 +636,8 @@ class Player extends ChangeNotifier {
       case 'lyrics':
         final data = jsonDecode(value as String) as Map<String, dynamic>;
         if (data['id'] != id || data['request'] != _request) return;
-        lyrics = Lyric.parse(data['text'] as String);
+        _rawLyrics = data['text'] as String;
+        lyrics = Lyric.parse(_rawLyrics!, clean: cleanLyrics);
         timing.value++;
       case 'ended':
         final current = track;
@@ -702,6 +739,7 @@ class Player extends ChangeNotifier {
       id = null;
       playing = false;
       position = duration = 0;
+      _rawLyrics = null;
       lyrics = [];
       notifyListeners();
       timing.value++;

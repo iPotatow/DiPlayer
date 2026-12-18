@@ -6,10 +6,12 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:pointycastle/export.dart' as pc;
-import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 
 part 'kugou_download_metadata.dart';
 part 'lx_catalog.dart';
+part 'lx_sources.dart';
 
 typedef KugouPageResult<T> = ({List<T> items, bool hasMore});
 
@@ -171,6 +173,7 @@ class KugouPlaylistApi {
     await _backup.invokeMethod<void>('preferBackup', {'enabled': enabled});
     _preferBackup = enabled;
   }
+
   static const _loginHost = 'login-user.kugou.com';
   static const _gateway = 'gateway.kugou.com';
   static const _cloudRouter = 'cloudlist.service.kugou.com';
@@ -192,6 +195,32 @@ class KugouPlaylistApi {
   }
 
   Future<LxDownloadSource?> downloadSource({String? url}) async {
+    final entries = await readLxEntries();
+    if (entries != null) {
+      if (url != null) {
+        if (entries.any((e) => e.url == url)) {
+          throw const KugouException('该音源已添加。');
+        }
+        final source = await _loadSlot(_lx, url, activate: true);
+        if (source == null || source.qualities.isEmpty) {
+          throw const KugouException('音源未提供可用音质。');
+        }
+        await saveLxEntries([LxEntry(source.name, url), ...entries]);
+        return source;
+      }
+      Exception? failure;
+      for (final entry in entries.where((e) => e.enabled)) {
+        try {
+          final source = await _loadSlot(_lx, entry.url, activate: true);
+          if (source != null && source.qualities.isNotEmpty) return source;
+        } on PlatformException catch (error) {
+          if (error.code != 'lx_source') rethrow;
+          failure = error;
+        }
+      }
+      if (failure != null) throw failure;
+      return null;
+    }
     try {
       final primary = await _loadSlot(_lx, url);
       _backupOnly = false;
@@ -233,13 +262,21 @@ class KugouPlaylistApi {
     preferredLxPlatform = code;
   }
 
-  Future<LxDownloadSource?> _loadSlot(MethodChannel channel, String? url) async {
+  Future<LxDownloadSource?> _loadSlot(
+    MethodChannel channel,
+    String? url, {
+    bool activate = false,
+  }) async {
     final source = await channel.invokeMapMethod<String, dynamic>(
-      url == null ? 'source' : 'setSourceUrl',
+      activate
+          ? 'activate'
+          : url == null
+          ? 'source'
+          : 'setSourceUrl',
       url == null ? null : {'url': url},
     );
     if (source == null) return null;
-    _preferBackup = source['preferBackup'] == true;
+    _preferBackup = !activate && source['preferBackup'] == true;
     preferredLxPlatform = _field(source['lxPlatform']) ?? 'kg';
     final raw = source['platforms'];
     final entries = raw is Map ? raw : {'kg': source['qualities']};
@@ -248,7 +285,8 @@ class KugouPlaylistApi {
       final offered = entries[code];
       if (offered is! List) continue;
       final supported = KugouDownloadQuality.values
-          .where((q) => offered.contains(q.lxType)).toList();
+          .where((q) => offered.contains(q.lxType))
+          .toList();
       if (supported.isNotEmpty) platforms[code] = supported;
     }
     return (
@@ -256,7 +294,8 @@ class KugouPlaylistApi {
       url: _field(source['url']),
       platforms: platforms,
       qualities: KugouDownloadQuality.values
-          .where((q) => platforms.values.any((list) => list.contains(q))).toList(),
+          .where((q) => platforms.values.any((list) => list.contains(q)))
+          .toList(),
     );
   }
 
@@ -354,7 +393,8 @@ class KugouPlaylistApi {
 
     var writing = false;
     if (cloudSession != null) {
-      final edition = song.qualities[quality.lxType]?['hash'] ??
+      final edition =
+          song.qualities[quality.lxType]?['hash'] ??
           (quality == KugouDownloadQuality.standard ? hash : null);
       try {
         if (edition is! String || !KugouSong._hashPattern.hasMatch(edition)) {
@@ -363,12 +403,20 @@ class KugouPlaylistApi {
         final digest = edition.toLowerCase();
         final url = await _cloudUrl(cloudSession, song, digest);
         await _saveAudio(
-          Directory(directory), destination, playlistName, hash, url, song,
-          quality, () => writing = true, expectedHash: digest,
+          Directory(directory),
+          destination,
+          playlistName,
+          hash,
+          url,
+          song,
+          quality,
+          () => writing = true,
+          expectedHash: digest,
         );
         return KugouDownloadResult.savedViaCloud;
       } on Exception catch (error) {
-        if (writing || error is FileSystemException ||
+        if (writing ||
+            error is FileSystemException ||
             error is PlatformException && error.code != 'invalid_audio') {
           rethrow;
         }
@@ -386,7 +434,9 @@ class KugouPlaylistApi {
     final preferred = !_backupOnly && _preferBackup
         ? await _availableBackup()
         : null;
-    var viaBackup = _backupOnly || preferred?.platforms[lxPlatform]?.contains(quality) == true;
+    var viaBackup =
+        _backupOnly ||
+        preferred?.platforms[lxPlatform]?.contains(quality) == true;
     Future<void> attempt(MethodChannel channel) async {
       final address = await channel.invokeMethod<String>('resolve', {
         'quality': quality.lxType,
@@ -411,21 +461,45 @@ class KugouPlaylistApi {
       );
     }
 
+    bool retryable(Exception error) =>
+        error is KugouException ||
+        error is TimeoutException ||
+        error is SocketException ||
+        error is HttpException ||
+        error is HandshakeException ||
+        error is PlatformException &&
+            (error.code == 'lx_source' || error.code == 'invalid_audio');
+    final entries = await readLxEntries();
+    if (entries != null) {
+      final failures = <String>[];
+      final enabled = entries.where((e) => e.enabled);
+      for (final (index, entry) in enabled.indexed) {
+        try {
+          final source = await _loadSlot(_lx, entry.url, activate: true);
+          if (source?.platforms[lxPlatform]?.contains(quality) != true)
+            continue;
+          await attempt(_lx);
+          return index == 0
+              ? KugouDownloadResult.saved
+              : KugouDownloadResult.savedViaBackup;
+        } on Exception catch (error) {
+          if (writing || !retryable(error)) rethrow;
+          failures.add(entry.name);
+        }
+      }
+      throw KugouException(
+        failures.isEmpty ? '没有已启用的音源支持该平台和音质。' : '下载失败：${failures.join("、")}',
+      );
+    }
     try {
       await attempt(viaBackup ? _backup : _lx);
     } on Exception catch (error) {
-      // Never repeat a USB write, even when the platform reports an audio error.
-      final retryable = error is KugouException ||
-          error is TimeoutException ||
-          error is SocketException ||
-          error is HttpException ||
-          error is HandshakeException ||
-          error is PlatformException &&
-              (error.code == 'lx_source' || error.code == 'invalid_audio');
-      if (writing || _backupOnly || !retryable) rethrow;
+      if (writing || _backupOnly || !retryable(error)) rethrow;
       if (!viaBackup) {
         final backup = preferred ?? await _availableBackup();
-        if (backup == null || backup.platforms[lxPlatform]?.contains(quality) != true) rethrow;
+        if (backup == null ||
+            backup.platforms[lxPlatform]?.contains(quality) != true)
+          rethrow;
       }
       viaBackup = !viaBackup;
       try {
@@ -680,7 +754,10 @@ class KugouPlaylistApi {
       final cipher = pc.PaddedBlockCipher('AES/CBC/PKCS7')
         ..init(
           encrypt,
-          pc.PaddedBlockCipherParameters<pc.ParametersWithIV<pc.KeyParameter>, Null>(
+          pc.PaddedBlockCipherParameters<
+            pc.ParametersWithIV<pc.KeyParameter>,
+            Null
+          >(
             pc.ParametersWithIV(
               pc.KeyParameter(utf8.encode(digest.substring(0, 16))),
               utf8.encode(digest.substring(16)),
@@ -699,14 +776,15 @@ class KugouPlaylistApi {
       radix: 16,
     );
     final rsa = pc.PKCS1Encoding(pc.RSAEngine())
-      ..init(true, pc.PublicKeyParameter<pc.RSAPublicKey>(
-        pc.RSAPublicKey(modulus, BigInt.from(65537)),
-      ));
-    final credentials = utf8.encode(jsonEncode({
-      'aes': seed,
-      'uid': session.userId,
-      'token': session.token,
-    }));
+      ..init(
+        true,
+        pc.PublicKeyParameter<pc.RSAPublicKey>(
+          pc.RSAPublicKey(modulus, BigInt.from(65537)),
+        ),
+      );
+    final credentials = utf8.encode(
+      jsonEncode({'aes': seed, 'uid': session.userId, 'token': session.token}),
+    );
     if (credentials.length > rsa.inputBlockSize) {
       throw const KugouException('云盘登录信息过长，请重新扫码。');
     }
@@ -718,13 +796,17 @@ class KugouPlaylistApi {
       'clienttime': time,
       'mid': BigInt.parse(_md5('-'), radix: 16).toString(),
       'key': _md5('3116LnT6xpN3khm36zse0QzvmgTZ3waWdRSA11440$time'),
-      'p': envelope.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase(),
+      'p': envelope
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join()
+          .toUpperCase(),
     });
-    final body = crypt(true, utf8.encode(jsonEncode({
-      'page': page,
-      'pagesize': _pageSize,
-      'getkmr': 1,
-    })));
+    final body = crypt(
+      true,
+      utf8.encode(
+        jsonEncode({'page': page, 'pagesize': _pageSize, 'getkmr': 1}),
+      ),
+    );
     final request = await _client.postUrl(uri).timeout(_timeout);
     request.followRedirects = false;
     request.headers.contentType = ContentType.binary;
@@ -895,7 +977,9 @@ class KugouPlaylistApi {
   }
 
   Future<Map<String, Object?>> _lookupTrack(
-    KugouSong song, String code, KugouDownloadQuality quality,
+    KugouSong song,
+    String code,
+    KugouDownloadQuality quality,
   ) async {
     final uri = _catalogUri(code, '${song.title} ${song.artist}');
     Object? data;

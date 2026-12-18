@@ -8,6 +8,7 @@ import 'app_updates.dart';
 import 'deck_icons.dart';
 import 'kugou_playlist.dart';
 import 'relief_theme.dart';
+import 'player.dart';
 
 Future<String?> showDownloadSourceEditor(
   BuildContext context,
@@ -119,9 +120,11 @@ class DownloadSettings extends ChangeNotifier {
   List<KugouDownloadQuality> get offered => _platform == DownloadPlatform.kugou
       ? KugouDownloadQuality.values
       : _source?.platforms[lxPlatform] ?? const [];
-  KugouDownloadQuality? get quality => offered.contains(_quality) ? _quality : null;
+  KugouDownloadQuality? get quality =>
+      offered.contains(_quality) ? _quality : null;
 
-  Future<void> changeLxPlatform(String code) => _save(() => _api.selectLxPlatform(code));
+  Future<void> changeLxPlatform(String code) =>
+      _save(() => _api.selectLxPlatform(code));
   DownloadPlatform get platform => _platform;
   String? get destination => _destination;
   String? get error => _error;
@@ -140,8 +143,18 @@ class DownloadSettings extends ChangeNotifier {
     _changed();
   }
 
+  List<LxEntry>? entries;
+
+  Future<void> updateEntries(List<LxEntry> next, {String? removed}) =>
+      _save(() async {
+        await saveLxEntries(next, removed: removed);
+        await _readSource();
+      });
+
   Future<void> _readSource() async {
+    _source = null;
     try {
+      entries = await readLxEntries();
       final source = await _api.downloadSource();
       _source = source?.qualities.isNotEmpty == true ? source : null;
     } on Exception catch (error) {
@@ -169,6 +182,7 @@ class DownloadSettings extends ChangeNotifier {
       throw const KugouException('该音源没有提供可用下载音质。');
     }
     _source = source;
+    entries = await readLxEntries();
   });
 
   bool get prefersBackup => _api.prefersBackup;
@@ -192,15 +206,17 @@ class DownloadSettings extends ChangeNotifier {
           builder: (_, snapshot) {
             final data = snapshot.data;
             final primary = _source?.url == null ? null : _source;
-            return Text([
-              '主源 · ${primary == null ? "未加载" : describe(primary)}',
-              data?.first ?? '检测中…',
-              '',
-              '备用源 · ${describe(_backup)}',
-              if (_backup != null) data?.last ?? '检测中…',
-              '',
-              '仅检查脚本链接及声明音质，不验证单曲可用性。',
-            ].join('\n'));
+            return Text(
+              [
+                '主源 · ${primary == null ? "未加载" : describe(primary)}',
+                data?.first ?? '检测中…',
+                '',
+                '备用源 · ${describe(_backup)}',
+                if (_backup != null) data?.last ?? '检测中…',
+                '',
+                '仅检查脚本链接及声明音质，不验证单曲可用性。',
+              ].join('\n'),
+            );
           },
         ),
         actions: [
@@ -312,12 +328,14 @@ String downloadDirectoryLabel(String destination) {
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
+    required this.player,
     required this.download,
     required this.musicDirectory,
     required this.onChooseMusic,
     super.key,
   });
 
+  final Player player;
   final DownloadSettings download;
   final String musicDirectory;
   final VoidCallback onChooseMusic;
@@ -355,7 +373,141 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted && url != null) await widget.download.changeBackup(url);
   }
 
+  Future<void> _manageSources() => showDialog<void>(
+    context: context,
+    builder: (dialog) => ListenableBuilder(
+      listenable: widget.download,
+      builder: (context, _) {
+        final d = widget.download;
+        final list = d.entries!;
+        final first = list.indexWhere((e) => e.enabled);
+        void move(int index, int target, {bool enable = false}) {
+          final next = [...list];
+          final item = next.removeAt(index);
+          next.insert(target, enable ? item.toggle(true) : item);
+          d.updateEntries(next);
+        }
+
+        return AlertDialog(
+          title: const Text('音源管理'),
+          scrollable: true,
+          content: SizedBox(
+            width: 600,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('按顺序尝试已启用的音源，保持平台和音质不变。'),
+                if (d.locked) const LinearProgressIndicator(),
+                if (d.error case final message?) Text(message),
+                for (final (i, e) in list.indexed)
+                  Row(
+                    children: [
+                      Switch(
+                        value: e.enabled,
+                        onChanged: d.locked
+                            ? null
+                            : (value) => d.updateEntries(
+                                [...list]..[i] = e.toggle(value),
+                              ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${first == i ? "默认 · " : ""}${e.name}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              e.url == null ? '内置' : Uri.parse(e.url!).host,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        enabled: !d.locked,
+                        tooltip: '管理 ${e.name}',
+                        onSelected: (action) async {
+                          switch (action) {
+                            case 'first':
+                              move(i, 0, enable: true);
+                            case 'up':
+                              move(i, i - 1);
+                            case 'down':
+                              move(i, i + 1);
+                            case 'delete':
+                              final yes = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: Text('删除 ${e.name}？'),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text('取消'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx, true),
+                                      child: const Text('删除'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (yes == true && context.mounted)
+                                await d.updateEntries(
+                                  [...list]..removeAt(i),
+                                  removed: e.url,
+                                );
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (i != first)
+                            const PopupMenuItem(
+                              value: 'first',
+                              child: Text('设为默认'),
+                            ),
+                          if (i > 0)
+                            const PopupMenuItem(value: 'up', child: Text('上移')),
+                          if (i + 1 < list.length)
+                            const PopupMenuItem(
+                              value: 'down',
+                              child: Text('下移'),
+                            ),
+                          if (e.url != null)
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text('删除'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('关闭'),
+            ),
+            FilledButton(
+              onPressed: d.locked
+                  ? null
+                  : () async {
+                      final url = await showDownloadSourceEditor(context, null);
+                      if (url != null && context.mounted)
+                        await d.changeSource(url);
+                    },
+              child: const Text('添加并设为默认'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
   Future<void> _editSource() async {
+    if (widget.download.entries != null) return _manageSources();
     final url = await showDownloadSourceEditor(
       context,
       widget.download.source?.url,
@@ -423,33 +575,38 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   );
 
-  Widget _row(IconData glyph, String label, String value, VoidCallback? tap, {Widget? action}) =>
-      ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        minTileHeight: MediaQuery.sizeOf(context).height < 560 ? 50 : 68,
-        minVerticalPadding: 2,
-        leading: Icon(glyph, size: 25, color: accentInk),
-        title: deckRowTitle(label),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (action != null) action,
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: (MediaQuery.sizeOf(context).width * .28)
-                    .clamp(72, 380)
-                    .toDouble(),
-              ),
-              child: deckRowMeta(value),
-            ),
-            if (tap != null) ...[
-              const SizedBox(width: 8),
-              const Icon(DeckIcons.chevron, size: 19),
-            ],
-          ],
+  Widget _row(
+    IconData glyph,
+    String label,
+    String value,
+    VoidCallback? tap, {
+    Widget? action,
+  }) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+    minTileHeight: MediaQuery.sizeOf(context).height < 560 ? 50 : 68,
+    minVerticalPadding: 2,
+    leading: Icon(glyph, size: 25, color: accentInk),
+    title: deckRowTitle(label),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (action != null) action,
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width * .28)
+                .clamp(72, 380)
+                .toDouble(),
+          ),
+          child: deckRowMeta(value),
         ),
-        onTap: tap,
-      );
+        if (tap != null) ...[
+          const SizedBox(width: 8),
+          const Icon(DeckIcons.chevron, size: 19),
+        ],
+      ],
+    ),
+    onTap: tap,
+  );
 
   Widget _settingsList(List<Widget> rows) => Material(
     color: surface,
@@ -501,7 +658,12 @@ class _SettingsPageState extends State<SettingsPage> {
               '音源',
               download.loading ? '正在读取…' : download.source?.name ?? '未设置',
               download.locked ? null : _editSource,
-              action: defaultTargetPlatform == TargetPlatform.android
+              action: download.entries != null
+                  ? TextButton(
+                      onPressed: download.locked ? null : _manageSources,
+                      child: const Text("管理"),
+                    )
+                  : defaultTargetPlatform == TargetPlatform.android
                   ? TextButton(
                       onPressed: download.locked ? null : _editBackup,
                       child: Text(download.prefersBackup ? '备用源优先' : '备用音源'),
@@ -535,13 +697,27 @@ class _SettingsPageState extends State<SettingsPage> {
               download.platform.label,
               download.locked ? null : _choosePlatform,
             ),
-            if (download.platform == DownloadPlatform.lx && download.source != null)
+            if (download.platform == DownloadPlatform.lx &&
+                download.source != null)
               _row(
                 DeckIcons.library,
                 '洛雪平台',
                 lxLabels[download.lxPlatform]!,
                 download.locked ? null : _chooseLxPlatform,
               ),
+            ListenableBuilder(
+              listenable: widget.player,
+              builder: (context, _) => _row(
+                Icons.lyrics_outlined,
+                '歌词净化',
+                widget.player.cleanLyrics ? '已开启' : '已关闭',
+                () => widget.player.setCleanLyrics(!widget.player.cleanLyrics),
+                action: Switch(
+                  value: widget.player.cleanLyrics,
+                  onChanged: widget.player.setCleanLyrics,
+                ),
+              ),
+            ),
             if (download.error case final error?)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

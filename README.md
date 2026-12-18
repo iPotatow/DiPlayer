@@ -35,7 +35,9 @@ ARM64 包适用于 Android 6.0（API 23）及以上、支持 `arm64-v8a` 的车�
 
 登录后，「我的云盘」与自建、收藏歌单一起显示。点开后才分页读取当前账号的云盘歌曲，默认仅用云盘下载。普通歌单仍按哈希查询下载地址。云盘使用非官方接口。不同版本、修改过标签的文件或转码结果可能无法匹配。此功能不会自动上传歌曲，也不能证明文件已在账号云盘列表内。
 
-歌单详情的「更换音源」支持填写兼容的洛雪音源 HTTPS 链接。内置主源为[星澜](https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/2792bff97ef92fbc8239e1a46d782f71a646ed2e/xinglan/latest.js)，备用为[星海](https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/2792bff97ef92fbc8239e1a46d782f71a646ed2e/xinghai/latest.js)，均校验 SHA-256。自定义链接和手动选择的优先级保持不变。
+在「设置 → 音源 → 管理」中添加可信的洛雪 JS 脚本 HTTPS 链接。仅内置 [Hello World](https://github.com/pdone/lx-music-source/blob/2792bff97ef92fbc8239e1a46d782f71a646ed2e/helloworld/latest.js)，首次联网加载时校验 SHA-256。可启停、排序、设为默认或删除自定义音源。排在最前的已启用音源为默认源。洛雪下载失败时依次尝试支持同平台和音质的已启用音源，开始写入 U 盘后停止重试。升级后保留原有自定义链接。
+
+「设置 → 歌词净化」默认开启，隐藏以作词、作曲、编曲、制作及录音等署名开头的行，清理无效字符。仅影响 LRC 显示，关闭即可恢复，不改写原文件。
 
 单曲和整张歌单均保存到所选 U 盘目录下的同名歌单子目录。每个歌单内，同一首歌的同一音质只保存一份。
 

@@ -790,6 +790,7 @@ class _DeckState extends State<Deck>
   }
 
   Widget settingsPage() => SettingsPage(
+    player: player,
     download: downloadSettings,
     musicDirectory: player.source,
     onChooseMusic: () => player.send('pick'),

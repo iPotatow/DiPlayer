@@ -63,13 +63,9 @@ private final class SourceRequest: NSObject, URLSessionDataDelegate {
 }
 
 final class MacLxSource: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-  private static let primaryURL = "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/2792bff97ef92fbc8239e1a46d782f71a646ed2e/xinglan/latest.js"
-  private static let backupURL = "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/2792bff97ef92fbc8239e1a46d782f71a646ed2e/xinghai/latest.js"
-  private let secondary: Bool
-  private var backup: MacLxSource?
-  private var prefix: String { secondary ? "lx.backup." : "lx." }
-  private var digest: String { secondary ? "MjVL2cU54VyWzzw7vv+GLqRGsXCX60BzDtChSz9ADO4=" : "0YY0bOyPgT3ER768xNWimlrUH2LJAQLtsZbWfMhw6vI=" }
-  private var sourceName: String { secondary ? "星海" : "星澜" }
+  private static let primaryURL = "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/2792bff97ef92fbc8239e1a46d782f71a646ed2e/helloworld/latest.js"
+  private let digest = "EteiiWR7T0/4uU1LJ9BqVbfKm5vmrInGAsrCBS7O1yM="
+  private var sourceName: String { "Hello World" }
   private static let qualities = ["128k", "320k", "flac"]
   private static let origin = URL(string: "https://lx-source.invalid/")!
   private var view: WKWebView?
@@ -88,50 +84,61 @@ final class MacLxSource: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
   private var resolveID: Int?
   private var authorizedLoad = false
 
-  init(_ messenger: FlutterBinaryMessenger, secondary: Bool = false) {
-    self.secondary = secondary
+  init(_ messenger: FlutterBinaryMessenger) {
     super.init()
-    if !secondary { backup = MacLxSource(messenger, secondary: true) }
-    FlutterMethodChannel(name: secondary ? "diplayer/lx-source-backup" : "diplayer/lx-source", binaryMessenger: messenger)
-      .setMethodCallHandler { [weak self] call, result in
-        guard let self else { result(FlutterMethodNotImplemented); return }
-        self.handle(call, result)
-      }
+    for name in ["diplayer/preferences", "diplayer/lx-source"] {
+      FlutterMethodChannel(name: name, binaryMessenger: messenger)
+        .setMethodCallHandler { [weak self] call, result in
+          guard let self else { result(FlutterMethodNotImplemented); return }
+          self.handle(call, result)
+        }
+    }
   }
 
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
-    guard pending == nil else { result(flutterError("lx_busy", "洛雪音源正在处理，请稍后重试。")); return }
+    guard pending == nil || call.method == "cleanLyrics" || call.method == "readSources" else { result(flutterError("lx_busy", "洛雪音源正在处理，请稍后重试。")); return }
     let args = call.arguments as? [String: Any] ?? [:]
     let defaults = UserDefaults.standard
     switch call.method {
     case "setLxPlatform":
       defaults.set(args["platform"] as? String, forKey: "lx.platform")
       result(nil)
-    case "preferBackup" where secondary:
-      defaults.set(args["enabled"] as? Bool ?? false, forKey: "lx.backup.preferred")
+    case "cleanLyrics":
+      if let value = call.arguments as? Bool { defaults.set(value, forKey: "cleanLyrics") }
+      result(defaults.object(forKey: "cleanLyrics") as? Bool ?? true)
+    case "readSources":
+      result(["list": defaults.string(forKey: "lx.list") ?? "",
+              "primary": defaults.string(forKey: "lx.url") ?? "",
+              "backup": defaults.string(forKey: "lx.backup.url") ?? "",
+              "preferred": defaults.bool(forKey: "lx.backup.preferred")] as [String: Any])
+    case "saveSources":
+      defaults.set(args["list"], forKey: "lx.list")
+      if let removed = args["removed"] as? String {
+        defaults.removeObject(forKey: "lx.custom." + removed)
+        for key in ["lx.", "lx.backup."] where defaults.string(forKey: key + "url") == removed {
+          defaults.removeObject(forKey: key + "url")
+          defaults.removeObject(forKey: key + "script")
+        }
+        if scriptURL == removed { discardView() }
+      }
       result(nil)
-    case "clearBackup" where secondary:
-      discardView()
-      for key in ["url","script","preferred"] { defaults.removeObject(forKey: prefix + key) }
-      defaults.set(true, forKey: prefix + "disabled")
-      result(nil)
-    case "source":
-      if secondary && defaults.bool(forKey: prefix + "disabled") { result(nil); return }
-      if var ready {
+    case "activate":
+      let custom = args["url"] as? String
+      let url = custom ?? Self.primaryURL
+      guard address(url, secure: true) != nil else {
+        result(flutterError("lx_source", "音源链接无效。")); return
+      }
+      if var ready, scriptURL == url, builtIn == (custom == nil) {
         ready["lxPlatform"] = defaults.string(forKey: "lx.platform") ?? "kg"
-        ready["preferBackup"] = defaults.bool(forKey: "lx.backup.preferred"); result(ready); return }
-      let custom = defaults.string(forKey: prefix + "url")
-      let url = custom ?? (secondary ? Self.backupURL : Self.primaryURL)
-      let saved = defaults.string(forKey: custom == nil ? "lx.default." + self.digest : prefix + "script")
+        result(ready); return
+      }
+      var saved = defaults.string(forKey: custom == nil ? "lx.default." + digest : "lx.custom." + url)
+      for key in ["lx.", "lx.backup."] where custom != nil && defaults.string(forKey: key + "url") == url && saved == nil {
+        saved = defaults.string(forKey: key + "script")
+      }
       begin(result)
       if let saved { start(saved, url: url, builtIn: custom == nil, persist: false) }
       else { fetch(url, original: url, builtIn: custom == nil, redirects: 0) }
-    case "setSourceUrl":
-      guard let url = args["url"] as? String, address(url, secure: true) != nil else {
-        result(flutterError("lx_source", "请输入有效的 HTTPS 音源链接。")); return
-      }
-      begin(result)
-      fetch(url, original: url, builtIn: false, redirects: 0)
     case "resolve":
       guard let quality = args["quality"] as? String,
         (ready?["qualities"] as? [String])?.contains(quality) == true,
@@ -275,13 +282,12 @@ final class MacLxSource: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
       guard !qualities.isEmpty else { discardView(); fail("该洛雪音源未提供可用的下载音质。"); return }
       if persist {
         let defaults = UserDefaults.standard
-        defaults.set(script, forKey: builtIn ? "lx.default." + self.digest : prefix + "script")
-        if !builtIn { defaults.set(scriptURL, forKey: prefix + "url"); defaults.removeObject(forKey: prefix + "disabled") }
+        defaults.set(script, forKey: builtIn ? "lx.default." + self.digest : "lx.custom." + scriptURL)
       }
       let info: [String: Any] = ["name": builtIn ? sourceName : scriptInfo["name"] ?? "",
         "platforms": event["platforms"] as? [String: [String]] ?? [:],
         "lxPlatform": UserDefaults.standard.string(forKey: "lx.platform") ?? "kg",
-        "qualities": qualities, "url": scriptURL, "preferBackup": UserDefaults.standard.bool(forKey: "lx.backup.preferred")]
+        "qualities": qualities, "url": scriptURL]
       ready = info
       finish(info)
     case "initError":

@@ -55,6 +55,22 @@ void main() {
     addTearDown(tester.view.reset);
     final messenger = tester.binding.defaultBinaryMessenger;
     const download = MethodChannel('diplayer/kugou-download');
+    const prefs = MethodChannel('diplayer/preferences');
+    String? sources;
+    bool clean = true;
+    messenger.setMockMethodCallHandler(prefs, (call) async {
+      switch (call.method) {
+        case 'readSources':
+          return {'list': sources};
+        case 'saveSources':
+          sources = call.arguments['list'] as String;
+          return null;
+        case 'cleanLyrics':
+          return clean = call.arguments as bool? ?? clean;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(prefs, null));
     const source = MethodChannel('diplayer/lx-source');
     final playerCalls = <String>[];
     final downloadCalls = <String>[];
@@ -89,24 +105,17 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     expect(find.text('测试音源'), findsOneWidget);
-    const backup = MethodChannel('diplayer/lx-source-backup');
-    final backupCalls = <String>[];
-    messenger.setMockMethodCallHandler(backup, (call) async {
-      backupCalls.add(call.method);
-      if (call.method == 'clearBackup') return null;
-      return {
-        'name': '备用测试',
-        'url': 'https://backup.example.test/lx.js',
-        'qualities': ['320k'],
-      };
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(backup, null));
-    await tester.tap(find.text('备用音源'));
+    await tester.tap(find.text('管理'));
     await tester.pumpAndSettle();
-    expect(find.text('备用音源链接'), findsOneWidget);
-    await tester.tap(find.text('移除备用源'));
+    expect(find.text('默认 · Hello World'), findsOneWidget);
+    await tester.tap(find.byType(Switch).last);
     await tester.pumpAndSettle();
-    expect(backupCalls, ['source', 'clearBackup']);
+    expect(jsonDecode(sources!).single['enabled'], isFalse);
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
+    expect(jsonDecode(sources!).single['enabled'], isTrue);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
     expect(find.text('测试音源'), findsOneWidget);
     expect(downloadCalls, isNot(contains('destination')));
     expect(downloadCalls, isNot(contains('chooseDestination')));
