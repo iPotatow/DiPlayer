@@ -1,0 +1,22 @@
+name: Dispatch DiPlayer 0.3.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dispatch-031.yml']
+permissions:
+  actions: write
+jobs:
+  dispatch:
+    if: github.event.before == 'd5ab0c09b75f36a2b7d308d2ae05e78fc44d71c3'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stop superseded run and request verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          repo=iPotatow/DiPlayer
+          if [ "$(gh run view 50309861163 -R "$repo" --json status -q .status)" != completed ]; then
+            gh run cancel 50309861163 -R "$repo"
+          fi
+          gh workflow run flutter-android.yml -R "$repo" --ref main -f android_only=false -f release_notes='洛雪仅内置 Hello World，支持添加、排序、启停和自动切换多个音源。新增歌词净化开关，默认隐藏制作署名，保留原始歌词文件。'
