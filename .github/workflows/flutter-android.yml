@@ -39,9 +39,9 @@ jobs:
           echo "name=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "build=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
       - name: Validate release notes
-        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '569a927422834b6e9b225154f40a21a298d086fc' && github.event.head_commit.message == '发布 DiPlayer 0.3.1+19'))
+        if: github.event_name == 'workflow_dispatch'
         env:
-          RELEASE_NOTES: ${{ inputs.release_notes || '洛雪仅内置 Hello World，支持添加、排序、启停和自动切换多个音源。新增歌词净化开关，默认隐藏制作署名，保留原始歌词文件。' }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           python3 -c 'from os import environ; notes = environ["RELEASE_NOTES"].strip().encode(); raise SystemExit(0 if 0 < len(notes) <= 1024 else "Release notes must contain between 1 and 1024 UTF-8 bytes")'
       - uses: subosito/flutter-action@v2
@@ -54,7 +54,7 @@ jobs:
       - run: node --test updates/worker.test.mjs
 
   android:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '569a927422834b6e9b225154f40a21a298d086fc' && github.event.head_commit.message == '发布 DiPlayer 0.3.1+19'))
+    if: github.event_name == 'workflow_dispatch'
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -120,7 +120,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '569a927422834b6e9b225154f40a21a298d086fc' && github.event.head_commit.message == '发布 DiPlayer 0.3.1+19')) && !inputs.android_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
     needs: validate
     runs-on: macos-15
     outputs:
@@ -201,7 +201,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '569a927422834b6e9b225154f40a21a298d086fc' && github.event.head_commit.message == '发布 DiPlayer 0.3.1+19')) && !inputs.android_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
     needs: [validate, android, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -212,7 +212,7 @@ jobs:
       VERSION: ${{ needs.validate.outputs.version }}
       BUILD: ${{ needs.validate.outputs.build }}
       NOTARIZED: ${{ needs.macos.outputs.notarized }}
-      RELEASE_NOTES: ${{ inputs.release_notes || '洛雪仅内置 Hello World，支持添加、排序、启停和自动切换多个音源。新增歌词净化开关，默认隐藏制作署名，保留原始歌词文件。' }}
+      RELEASE_NOTES: ${{ inputs.release_notes }}
     steps:
       - uses: actions/checkout@v4
         with:
