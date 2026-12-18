@@ -263,7 +263,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.openedId, KugouPlaylist.cloud.id);
     expect(find.text('测试曲目'), findsOneWidget);
-    expect(find.text('仅用云盘 ▾'), findsOneWidget);
+    expect(find.text('酷狗 ▾'), findsOneWidget);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
