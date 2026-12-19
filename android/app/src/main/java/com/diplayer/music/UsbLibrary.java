@@ -13,6 +13,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -29,7 +33,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class UsbLibrary {
-    private static final int INDEX_VERSION = 1;
+    private static final int INDEX_VERSION = 2;
     private static final Set<String> FORMATS = new HashSet<>(Arrays.asList(
             "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "amr", "mp4", "wma", "aiff"));
     private static final String[] CHILD_COLUMNS = {
@@ -66,10 +70,10 @@ final class UsbLibrary {
             }
         }
 
-        JSONObject event(boolean cached, boolean sameSource, boolean available)
+        JSONArray page(int start, int limit)
                 throws JSONException {
             JSONArray tracks = new JSONArray();
-            for (int i = 0; i < rows.length(); i++) {
+            for (int i = start; i < Math.min(start + limit, rows.length()); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null) continue;
                 tracks.put(new JSONObject()
@@ -84,9 +88,7 @@ final class UsbLibrary {
                         .put("ms", row.optLong("ms"))
                         .put("lyrics", row.has("lrc")));
             }
-            return new JSONObject().put("label", label).put("tracks", tracks)
-                    .put("cached", cached)
-                    .put("sameSource", sameSource).put("available", available);
+            return tracks;
         }
     }
 
@@ -97,30 +99,45 @@ final class UsbLibrary {
     UsbLibrary(Context context) {
         this.context = context;
         resolver = context.getContentResolver();
-        index = new AtomicFile(new File(context.getFilesDir(), "usb-library.json"));
+        index = new AtomicFile(new File(context.getFilesDir(), "usb-library-v2.jsonl"));
     }
 
     Snapshot cached(String source) {
-        try {
-            JSONObject data = new JSONObject(new String(index.readFully(), StandardCharsets.UTF_8));
-            if (data.optInt("version") == INDEX_VERSION && source.equals(data.optString("source"))) {
-                return new Snapshot(source, data.getString("label"), data.getJSONArray("rows"));
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(index.openRead(), StandardCharsets.UTF_8))) {
+            String header = reader.readLine();
+            if (header == null) return null;
+            JSONObject data = new JSONObject(header);
+            if (data.optInt("version") != INDEX_VERSION || !source.equals(data.optString("source"))) return null;
+            JSONArray rows = new JSONArray();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                JSONObject row = new JSONObject(line);
+                if (!row.has("id") || !row.has("uri") || !row.has("title") || !row.has("artist")) return null;
+                rows.put(row);
             }
-        } catch (IOException | JSONException ignored) {
-            // A missing or damaged index is rebuilt from the directory.
+            if (rows.length() != data.getInt("count")) return null;
+            return new Snapshot(source, data.getString("label"), rows);
+        } catch (IOException | JSONException | RuntimeException ignored) {
+            return null;
         }
-        return null;
     }
 
     void save(Snapshot snapshot) {
         if (snapshot.source.isEmpty()) return;
         FileOutputStream stream = null;
         try {
-            byte[] data = new JSONObject().put("version", INDEX_VERSION)
-                    .put("source", snapshot.source).put("label", snapshot.label)
-                    .put("rows", snapshot.rows).toString().getBytes(StandardCharsets.UTF_8);
             stream = index.startWrite();
-            stream.write(data);
+            BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(stream, StandardCharsets.UTF_8));
+            writer.write(new JSONObject().put("version", INDEX_VERSION)
+                    .put("source", snapshot.source).put("label", snapshot.label)
+                    .put("count", snapshot.rows.length()).toString());
+            writer.newLine();
+            for (int i = 0; i < snapshot.rows.length(); i++) {
+                writer.write(snapshot.rows.getJSONObject(i).toString());
+                writer.newLine();
+            }
+            writer.flush();
             index.finishWrite(stream);
         } catch (IOException | JSONException failure) {
             if (stream != null) index.failWrite(stream);
@@ -251,8 +268,9 @@ final class UsbLibrary {
     private JSONObject metadata(Uri uri, String fallbackTitle, String fallbackArtist) throws JSONException {
         JSONObject row = new JSONObject().put("title", fallbackTitle)
                 .put("artist", fallbackArtist).put("ms", 0);
-        MediaMetadataRetriever reader = new MediaMetadataRetriever();
+        MediaMetadataRetriever reader = null;
         try {
+            reader = new MediaMetadataRetriever();
             reader.setDataSource(context, uri);
             row.put("title", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE), fallbackTitle))
                     .put("artist", value(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST), fallbackArtist))
@@ -263,7 +281,11 @@ final class UsbLibrary {
         } catch (RuntimeException ignored) {
             // Broken tags still leave a playable file with its filename as the title.
         } finally {
-            try { reader.release(); } catch (Exception ignored) {}
+            try { if (reader != null) reader.release(); } catch (Exception ignored) {}
+        }
+        for (String field : TAG_FIELDS) {
+            Object tag = row.opt(field);
+            if (tag instanceof String && ((String) tag).length() > 1024) row.put(field, ((String) tag).substring(0, 1024));
         }
         return row;
     }

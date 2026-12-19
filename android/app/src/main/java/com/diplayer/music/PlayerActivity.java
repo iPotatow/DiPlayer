@@ -29,6 +29,10 @@ import io.flutter.plugin.common.MethodChannel;
 
 public class PlayerActivity extends FlutterActivity {
     private MethodChannel channel;
+    private static final int PICK_CLEANUP = 3;
+    private MethodChannel.Result cleanupPicker;
+    private AppleDoubleCleanup cleanup;
+    private final ExecutorService maintenance = Executors.newSingleThreadExecutor();
     private static final int PICK_LIBRARY = 1;
     private static final int PICK_DOWNLOAD_USB = 2;
     private static final String DOWNLOAD_TREE = "kugouUsbTree";
@@ -209,6 +213,37 @@ public class PlayerActivity extends FlutterActivity {
                 case "catalog": result.success(prefs.getString("catalog", null)); return;
                 case "saveCatalog": prefs.edit().putString("catalog", call.arguments()).apply(); break;
                 case "pick": pickDirectory(); break;
+                case "previewSidecars":
+                    if (cleanupPicker != null) {
+                        result.error("busy", "请先完成目录选择。", null);
+                        return;
+                    }
+                    cleanup = null;
+                    cleanupPicker = result;
+                    try {
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION), PICK_CLEANUP);
+                    } catch (RuntimeException failure) {
+                        cleanupPicker = null;
+                        result.error("picker", "无法打开系统目录选择器。", null);
+                    }
+                    return;
+                case "discardSidecars":
+                case "deleteSidecars":
+                    AppleDoubleCleanup plan = cleanup;
+                    if (plan == null || !plan.token.equals(call.arguments)) {
+                        result.error("expired", "清理预览已失效，请重新选择目录。", null);
+                        return;
+                    }
+                    cleanup = null;
+                    if ("discardSidecars".equals(call.method)) break;
+                    maintenance.execute(() -> {
+                        int deleted = plan.delete();
+                        runOnUiThread(() -> { if (!isDestroyed()) result.success(deleted); });
+                    });
+                    return;
                 case "background": moveTaskToBack(true); break;
                 case "load":
                     trackTitle = call.argument("title");
@@ -246,8 +281,9 @@ public class PlayerActivity extends FlutterActivity {
     private byte[] cover(String id) {
         Uri uri = sources.get(id);
         if (uri == null) return null;
-        MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+        MediaMetadataRetriever metadata = null;
         try {
+            metadata = new MediaMetadataRetriever();
             metadata.setDataSource(this, uri);
             byte[] bytes = metadata.getEmbeddedPicture();
             if (bytes != null) {
@@ -269,7 +305,7 @@ public class PlayerActivity extends FlutterActivity {
             }
         } catch (Exception ignored) {
         } finally {
-            try { metadata.release(); } catch (Exception ignored) {}
+            try { if (metadata != null) metadata.release(); } catch (Exception ignored) {}
         }
         return null;
     }
@@ -332,7 +368,36 @@ public class PlayerActivity extends FlutterActivity {
 
     private void publishLibrary(UsbLibrary.Snapshot indexed, boolean cached, boolean sameSource,
                                 boolean reachable, AtomicBoolean cancellation) throws JSONException {
-        String data = indexed.event(cached, sameSource, reachable).toString();
+        // Wait for Dart to consume each page so a slow head unit cannot queue the full library.
+        final int pageSize = 128;
+        for (int start = 0; start < indexed.rows.length(); start += pageSize) {
+            if (cancellation.get()) return;
+            String page = indexed.page(start, pageSize).toString();
+            CountDownLatch done = new CountDownLatch(1);
+            AtomicBoolean accepted = new AtomicBoolean();
+            boolean first = start == 0;
+            runOnUiThread(() -> {
+                if (scanCancellation != cancellation || isDestroyed()) { done.countDown(); return; }
+                channel.invokeMethod("event", Arrays.asList("libraryPage", Arrays.asList(first, page)),
+                        new MethodChannel.Result() {
+                            public void success(Object ignored) { accepted.set(true); done.countDown(); }
+                            public void error(String code, String message, Object details) { done.countDown(); }
+                            public void notImplemented() { done.countDown(); }
+                        });
+            });
+            try {
+                while (!done.await(250, TimeUnit.MILLISECONDS)) {
+                    if (cancellation.get()) return;
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new CancellationException();
+            }
+            if (cancellation.get()) return;
+            if (!accepted.get()) throw new IllegalStateException("Library page rejected");
+        }
+        String data = new JSONObject().put("label", indexed.label).put("pageCountTracks", indexed.rows.length())
+                .put("cached", cached).put("sameSource", sameSource).put("available", reachable).toString();
         runOnUiThread(() -> {
             if (scanCancellation != cancellation || isDestroyed()) return;
             if (!sameSource) {
@@ -579,6 +644,33 @@ public class PlayerActivity extends FlutterActivity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_CLEANUP) {
+            MethodChannel.Result callback = cleanupPicker;
+            cleanupPicker = null;
+            if (callback == null) return;
+            Uri selected = result == RESULT_OK && data != null ? data.getData() : null;
+            if (selected == null) { callback.success(null); return; }
+            if ((data.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) {
+                callback.error("readonly", "目录只读，请选择允许写入的目录。", null);
+                return;
+            }
+            maintenance.execute(() -> {
+                try {
+                    AppleDoubleCleanup preview = new AppleDoubleCleanup(getContentResolver(), selected);
+                    Map<String, Object> info = preview.preview();
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        cleanup = preview;
+                        callback.success(info);
+                    });
+                } catch (IOException | RuntimeException failure) {
+                    runOnUiThread(() -> {
+                        if (!isDestroyed()) callback.error("scan", "无法扫描，请检查 U 盘和目录权限。", null);
+                    });
+                }
+            });
+            return;
+        }
         if (request != PICK_LIBRARY && request != PICK_DOWNLOAD_USB) return;
         Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
         if (tree != null) {
@@ -881,6 +973,7 @@ public class PlayerActivity extends FlutterActivity {
         if (lxSource != null) lxSource.close();
         if (downloadChannel != null) downloadChannel.setMethodCallHandler(null);
         downloads.shutdownNow();
+        maintenance.shutdownNow();
         scanner.shutdownNow();
         storageProbe.shutdownNow();
         artwork.shutdownNow();

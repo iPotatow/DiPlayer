@@ -345,6 +345,77 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  bool _cleaning = false;
+  String _cleanupStatus = '选择目录并预览';
+
+  Future<void> _cleanSidecars() async {
+    if (_cleaning) return;
+    setState(() {
+      _cleaning = true;
+      _cleanupStatus = '正在查找…';
+    });
+    String summary = '选择目录并预览';
+    try {
+      final plan = await Player.channel.invokeMapMethod<String, dynamic>(
+        'previewSidecars',
+      );
+      if (plan == null) return;
+      final count = plan['count'] as int;
+      final token = plan['token'] as String;
+      final unreadable = plan['unreadable'] as int;
+      final examples = (plan['examples'] as List).cast<String>();
+      final confirmed = mounted && await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(count == 0 ? '未找到可清理的文件' : '删除 $count 个 ._ 文件？'),
+          scrollable: true,
+          content: Text([
+            '目录  ${plan["folder"]}',
+            if (count > 0) ...[
+              '包含子目录。仅删除已识别的 AppleDouble 辅助文件，原歌曲和歌词保留。附加的 Mac 文件标签等信息会丢失，删除后无法撤销。',
+              ...examples,
+              if (count > examples.length) '…',
+            ],
+            if (unreadable > 0) '有 $unreadable 项无法读取，已跳过。',
+          ].join('\n')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(count == 0 ? '知道了' : '取消'),
+            ),
+            if (count > 0)
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('确认删除'),
+              ),
+          ],
+        ),
+      ) == true;
+      if (!confirmed || count == 0) {
+        await Player.channel.invokeMethod<void>('discardSidecars', token);
+        return;
+      }
+      if (mounted) setState(() => _cleanupStatus = '正在删除…');
+      final deleted = await Player.channel.invokeMethod<int>('deleteSidecars', token) ?? 0;
+      summary = '已删除 $deleted 个，未删除 ${count - deleted} 个';
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(summary)));
+      }
+    } on PlatformException catch (error) {
+      summary = error.message ?? '清理失败，请检查目录权限';
+    } on MissingPluginException {
+      summary = '当前系统不支持清理';
+    } finally {
+      if (mounted) {
+        setState(() {
+          _cleaning = false;
+          _cleanupStatus = summary;
+        });
+      }
+    }
+  }
+
+
   late final Future<String?> _version = _readVersion();
 
   Future<String?> _readVersion() async {
@@ -717,6 +788,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: widget.player.setCleanLyrics,
                 ),
               ),
+            ),
+            _row(
+              Icons.cleaning_services_outlined,
+              '清理 Mac ._ 文件',
+              _cleanupStatus,
+              _cleaning ? null : _cleanSidecars,
             ),
             if (download.error case final error?)
               Padding(

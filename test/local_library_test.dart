@@ -109,6 +109,68 @@ class FakePlayerHost {
 }
 
 void main() {
+  testWidgets('Library pages stay private until complete and cancellation drops partial data', (tester) async {
+    final host = FakePlayerHost(tester);
+    final player = Player();
+    addTearDown(player.dispose);
+    await player.start();
+    await host.library(tracks: [songs.first]);
+    await host.emit('loading', true);
+    await host.emit('libraryPage', [true, jsonEncode([songs.last])]);
+    expect(player.tracks.single.id, 'a');
+    await host.emit('scanCancelled', true);
+    expect(player.tracks.single.id, 'a');
+    await host.emit('loading', true);
+    await host.emit('libraryPage', [true, jsonEncode([songs[1]])]);
+    await host.emit('libraryPage', [false, jsonEncode([songs[0]])]);
+    await host.emit('library', jsonEncode({'pageCountTracks': 2, 'label': 'USB'}));
+    expect(player.tracks.map((t) => t.id), ['a', 'b']);
+    await host.emit('libraryPage', [true, jsonEncode([songs.last])]);
+    await host.emit('library', jsonEncode({'pageCountTracks': 2, 'label': 'USB'}));
+    expect(player.tracks.map((t) => t.id), ['a', 'b']);
+    expect(player.error, contains('不完整'));
+  });
+
+  testWidgets('Sidecar removal needs confirmation and uses only the preview token', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.5;
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(Player.channel, (call) async {
+      calls.add(call);
+      if (call.method == 'previewSidecars') {
+        return {
+          'count': 2, 'examples': ['._song.flac', '._song.lrc'],
+          'token': 'preview', 'folder': 'USB', 'unreadable': 0,
+        };
+      }
+      if (call.method == 'deleteSidecars') return 1;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(Player.channel, null));
+    await tester.pumpWidget(const DiPlayer());
+    await tester.pump();
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    final action = find.text('清理 Mac ._ 文件');
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('._song.flac'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(calls.any((c) => c.method == 'deleteSidecars'), isFalse);
+    expect(calls.any((c) => c.method == 'discardSidecars'), isTrue);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认删除'));
+    await tester.pumpAndSettle();
+    expect(calls.singleWhere((c) => c.method == 'deleteSidecars').arguments, 'preview');
+    expect(find.textContaining('已删除 1 个'), findsWidgets);
+  });
+
   for (final car in [false, true]) {
     testWidgets('Keeps the seek track in place across 10:00 (car=$car)', (
       tester,

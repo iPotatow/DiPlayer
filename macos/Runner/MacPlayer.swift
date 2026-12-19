@@ -1,3 +1,4 @@
+import Darwin
 import AppKit
 import AVFoundation
 import CoreFoundation
@@ -71,7 +72,63 @@ final class MusicFolder {
   }
 }
 
+private final class SidecarPlan {
+  let token = UUID().uuidString
+  let folder: MusicFolder
+  private var files: [URL: String] = [:]
+
+  init(_ folder: MusicFolder) { self.folder = folder }
+
+  private func signature(_ url: URL) throws -> String? {
+    let name = url.lastPathComponent
+    guard name.hasPrefix("._"), name.count > 2 else { return nil }
+    let root = folder.url.resolvingSymlinksInPath().standardizedFileURL.path
+    guard url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(root == "/" ? "/" : root + "/")
+      else { return nil }
+    let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+    guard attrs[.type] as? FileAttributeType == .typeRegular,
+          let inode = attrs[.systemFileNumber] as? NSNumber,
+          let device = attrs[.systemNumber] as? NSNumber,
+          let size = attrs[.size] as? NSNumber,
+          let modified = attrs[.modificationDate] as? Date else { return nil }
+    let file = try FileHandle(forReadingFrom: url)
+    defer { try? file.close() }
+    guard let bytes = try file.read(upToCount: 26), bytes.count == 26,
+          bytes.prefix(4).elementsEqual([0, 5, 22, 7]),
+          bytes[4] == 0, (bytes[5] == 1 || bytes[5] == 2), bytes[6] == 0, bytes[7] == 0,
+          bytes[24] != 0 || bytes[25] != 0 else { return nil }
+    return "\(device):\(inode):\(size):\(modified.timeIntervalSince1970)"
+  }
+
+  func preview() -> [String: Any]? {
+    var unreadable = 0
+    guard folder.isAvailable, let iterator = FileManager.default.enumerator(at: folder.url,
+      includingPropertiesForKeys: [.isSymbolicLinkKey], options: [.skipsPackageDescendants],
+      errorHandler: { _, _ in unreadable += 1; return true }) else { return nil }
+    while let url = iterator.nextObject() as? URL {
+      do {
+        if let stamp = try signature(url) { files[url] = stamp }
+      } catch { unreadable += 1 }
+    }
+    return ["folder": folder.url.path, "token": token, "count": files.count,
+            "examples": files.keys.prefix(3).map { $0.lastPathComponent }, "unreadable": unreadable]
+  }
+
+  func remove() -> Int {
+    var count = 0
+    for (url, stamp) in files {
+      guard (try? signature(url)) == stamp else { continue }
+      if url.withUnsafeFileSystemRepresentation({ path in
+        guard let path else { return false }
+        return Darwin.unlink(path) == 0
+      }) { count += 1 }
+    }
+    return count
+  }
+}
+
 final class MacPlayer {
+  private var sidecars: SidecarPlan?
   static let bookmarkKey = "player.musicFolder"
   private static let extensions: Set<String> = [
     "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "amr", "mp4", "wma", "aiff", "aif", "caf", "alac",
@@ -177,6 +234,30 @@ final class MacPlayer {
       generation = UUID()
       event("scanCancelled", NSNull())
       result(nil)
+    case "previewSidecars":
+      sidecars = nil
+      MusicFolder.choose(window: window, startingAt: folder?.url) { [weak self] chosen in
+        guard let self, let chosen else { result(nil); return }
+        let plan = SidecarPlan(chosen)
+        DispatchQueue.global(qos: .utility).async {
+          let info = plan.preview()
+          DispatchQueue.main.async {
+            guard let info else { result(flutterError("scan", "无法读取所选目录。")); return }
+            self.sidecars = plan
+            result(info)
+          }
+        }
+      }
+    case "discardSidecars", "deleteSidecars":
+      guard let plan = sidecars, (call.arguments as? String) == plan.token else {
+        result(flutterError("expired", "清理预览已失效，请重新选择目录。")); return
+      }
+      sidecars = nil
+      if call.method == "discardSidecars" { result(nil); return }
+      DispatchQueue.global(qos: .utility).async {
+        let count = plan.remove()
+        DispatchQueue.main.async { result(count) }
+      }
     case "pick":
       MusicFolder.choose(window: window, startingAt: folder?.url) { [weak self] chosen in
         guard let self, let chosen else { return }

@@ -295,7 +295,7 @@ class Player extends ChangeNotifier {
   Future<Uint8List?> cover(String id) {
     final cached = _covers.remove(id);
     if (cached != null) return _covers[id] = cached;
-    if (_covers.length >= 32) _covers.remove(_covers.keys.first);
+    if (_covers.length >= 12) _covers.remove(_covers.keys.first);
     return _covers[id] = channel.invokeMethod<Uint8List>('cover', id);
   }
 
@@ -564,6 +564,8 @@ class Player extends ChangeNotifier {
     _catalogChanged();
   }
 
+  List<Track> _incoming = [];
+
   Future<void> _receive(MethodCall call) async {
     if (disposed || call.method != 'event') return;
     final arguments = call.arguments as List<Object?>;
@@ -571,6 +573,7 @@ class Player extends ChangeNotifier {
     final value = arguments[1];
     switch (type) {
       case 'loading':
+        _incoming = [];
         loading = true;
         scanCancelled = false;
         scanned = 0;
@@ -584,12 +587,15 @@ class Player extends ChangeNotifier {
           scanned = value;
         }
       case 'scanCancelled':
+        _incoming = [];
         loading = false;
         scanCancelled = true;
       case 'scanError':
+        _incoming = [];
         loading = false;
         error = value as String;
       case 'disconnected':
+        _incoming = [];
         final wasAvailable = available;
         position = displayedPosition;
         playing = false;
@@ -604,6 +610,11 @@ class Player extends ChangeNotifier {
         _failed = true;
         notice.value = value as String;
         timing.value++;
+      case 'libraryPage':
+        final page = value as List;
+        if (page.first == true) _incoming = [];
+        _incoming.addAll(_readTracks(jsonDecode(page.last as String)));
+        return;
       case 'library':
         _loadLibrary(jsonDecode(value as String) as Map<String, dynamic>);
         return;
@@ -675,6 +686,15 @@ class Player extends ChangeNotifier {
   }
 
   void _loadLibrary(Map<String, dynamic> data) {
+    final count = data['pageCountTracks'];
+    final pending = _incoming;
+    _incoming = [];
+    if (count != null && count != 0 && pending.length != count) {
+      loading = false;
+      error = '曲库数据不完整，请重新扫描。';
+      notifyListeners();
+      return;
+    }
     _queueRevision++;
     final cached = data['cached'] == true;
     final keep = data['sameSource'] == true;
@@ -685,7 +705,7 @@ class Player extends ChangeNotifier {
     available = data['available'] != false;
     error = null;
     source = data['label'] as String;
-    tracks = _readTracks(data['tracks']);
+    tracks = count == null ? _readTracks(data['tracks']) : (count == 0 ? <Track>[] : pending);
     _sortTracks();
     _covers.clear();
     _indexTracks();
